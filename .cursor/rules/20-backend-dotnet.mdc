@@ -1,0 +1,20 @@
+---
+description: ASP.NET Core and C# implementation rules
+globs:
+  - "src/**/*.cs"
+  - "tests/**/*.cs"
+alwaysApply: false
+---
+
+# Backend Rules
+
+- 使用 .NET 10 LTS、ASP.NET Core 和 nullable reference types。
+- 公共异步方法接收 `CancellationToken`，不使用 `.Result`、`.Wait()` 或 `async void`。
+- API 返回稳定错误码、`requestId`/`traceId`，禁止向客户端暴露堆栈、连接串或上游密钥。
+- Controller 只做协议转换、输入校验和调用应用服务，不包含领域规则。
+- 使用依赖注入和 Options 模式；配置启动时校验，密钥通过 secret reference 注入。
+- EF Core 用于聚合写入和常规查询；热点只读路径可使用 Dapper，但不得绕过隔离和鉴权条件。
+- 所有外部调用设置连接、响应和总超时；重试仅用于明确可重试且幂等的操作。
+- 日志使用结构化字段，至少包含 `traceId`、`workspaceId/orgId`、`executionId`（适用时），不记录向量、密钥和完整敏感正文。
+- 每个命令处理器明确事务边界，事务内写业务数据和 Outbox。
+

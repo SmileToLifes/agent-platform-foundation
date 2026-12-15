@@ -1,0 +1,434 @@
+# PostgreSQL 数据结构设计
+
+> 本文给出第一版逻辑数据模型、关键字段、约束和索引原则。它是详细 DDL 的输入，不是未经评审即可直接上生产的初始化脚本。
+
+## 1. 数据库部署方式
+
+初期可共用一个 PostgreSQL 18 集群，但必须建立两个数据库和两个登录角色：
+
+| 数据库 | 登录角色 | 业务内容 | 扩展 |
+|---|---|---|---|
+| `agent_platform` | `agent_app` | 模型、智能体、工作流、知识库元数据、开放调用 | `pgcrypto`（按需） |
+| `course_platform` | `course_app` | 课程、资源、审核、学习和统计 | `pgcrypto`（按需） |
+| `vector_service` | `vector_app` | 向量服务路由、索引版本；首期 pgvector 物理数据 | `vector` |
+
+禁止应用账号拥有 `SUPERUSER`、`CREATEDB`、`CREATEROLE` 和公共 Schema 建表权限。生产迁移使用单独的 migration role，运行账号只拥有所需表的 DML 权限。两套业务应用不得建立跨库外部表或直接跨库读写；只有 Vector Service 持有 `vector_service` 数据库权限，知识库模块通过内部 API 访问。
+
+```text
+PostgreSQL cluster
+├── agent_platform
+│   ├── iam
+│   ├── agent
+│   ├── workflow
+│   ├── knowledge
+│   ├── integration
+│   ├── openapi
+│   ├── runtime
+│   └── audit
+├── course_platform
+    ├── iam
+    ├── course
+    ├── resource
+    ├── learning
+    ├── integration
+│   └── audit
+└── vector_service
+    ├── control                  # 后端、逻辑索引、版本和迁移状态
+    └── store                    # pgvector 首期物理向量数据
+```
+
+## 2. 通用字段和约定
+
+### 2.1 基础字段
+
+业务主表统一包含：
+
+```sql
+id           uuid        primary key, -- 应用侧 UUIDv7
+created_at   timestamptz not null,
+created_by   uuid        null,
+updated_at   timestamptz not null,
+updated_by   uuid        null,
+row_version  bigint      not null default 1,
+deleted_at   timestamptz null
+```
+
+- `row_version` 用于乐观锁，更新语句必须带旧版本条件并原子加一。
+- 代码、状态使用小写稳定值，例如 `draft/published/disabled`；业务状态不使用 PostgreSQL ENUM，以便无停机演进。
+- 金额使用 `numeric`，文件大小使用 `bigint`，比例使用 `numeric(7,6)`，时间统一 `timestamptz`。
+- 可查询的稳定字段建普通列；扩展配置、Schema、DSL 使用 `jsonb`。不要把状态、归属、外键藏进 JSONB。
+- `metadata jsonb` 只存非关键扩展数据；需要频繁过滤的 JSON 路径应提升为列或建立表达式索引。
+- 外部文件使用 `object_key`，不保存长期公开 URL；下载时按权限签发短期 URL。
+- 密钥不存明文。API Key 保存 `key_prefix + secret_hash`；需要调用第三方的密钥保存 `secret_ref`。
+
+### 2.2 租户与隔离
+
+- 智能体平台所有资源表带 `workspace_id`。
+- 课程平台管理数据带 `org_id`，面向学生的数据还应通过 `course_member` 或发布范围过滤。
+- 唯一约束通常包含隔离键，例如 `unique(workspace_id, code)`。
+- 服务层强制对象级鉴权；可对高风险表增加 PostgreSQL RLS 作为纵深防御，但不能让 RLS 成为唯一授权实现。
+
+## 3. 智能体平台表
+
+### 3.1 IAM 与工作空间
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `iam.user_account` | `external_id, username, display_name, email, status, last_login_at` | `external_id` 唯一；停用用户不可登录 |
+| `iam.organization` | `external_id, parent_id, name, path, status` | `external_id` 唯一；`path` 查询组织树 |
+| `iam.workspace` | `code, name, owner_id, status` | `code` 唯一 |
+| `iam.workspace_member` | `workspace_id, user_id, role_code, status` | `(workspace_id,user_id,role_code)` 唯一 |
+| `iam.role` | `code, name, scope_type` | `code` 唯一 |
+| `iam.role_permission` | `role_id, permission_code` | 组合主键 |
+| `iam.resource_grant` | `workspace_id, subject_type, subject_id, resource_type, resource_id, action` | 授权六元组唯一；按 subject/resource 双向索引 |
+
+### 3.2 模型与智能体
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `agent.model_provider` | `workspace_id, code, name, provider_type, base_url, secret_ref, status` | `(workspace_id,code)` 唯一；URL 需安全校验 |
+| `agent.model` | `provider_id, model_code, name, model_type, context_length, dimension, config_json, status` | `(provider_id,model_code)` 唯一 |
+| `agent.agent_info` | `workspace_id, code, name, description, owner_id, status` | `(workspace_id,code)` 唯一 |
+| `agent.agent_draft` | `agent_id, config_json, input_schema, output_schema, row_version` | `agent_id` 主键，一份当前草稿 |
+| `agent.agent_version` | `agent_id, version_no, config_json, input_schema, output_schema, content_hash` | `(agent_id,version_no)` 唯一；发布后不可更新 |
+| `agent.agent_dependency` | `agent_version_id, resource_type, resource_id, resource_version_id` | 防止删除仍被版本引用的资源 |
+| `runtime.model_call` | `execution_id, model_id, status, input_tokens, output_tokens, elapsed_ms, error_code` | `(model_id,created_at)`、`execution_id` 索引 |
+
+`agent_version.config_json` 保存提示词、模型参数和上下文策略，但知识库、工具、子工作流等依赖同时写入 `agent_dependency`，便于引用检查、权限校验和影响分析。
+
+### 3.3 工作流定义
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `workflow.workflow_info` | `workspace_id, code, name, description, owner_id, status` | `(workspace_id,code)` 唯一 |
+| `workflow.workflow_draft` | `workflow_id, definition_json, content_hash, row_version, updated_by` | `workflow_id` 主键；乐观锁 |
+| `workflow.workflow_version` | `workflow_id, version_no, schema_version, definition_json, input_schema, output_schema, content_hash` | `(workflow_id,version_no)` 唯一；不可变 |
+| `workflow.node_type` | `type_code, type_version, category, executor_key, config_schema, input_schema, output_schema, ui_schema, status` | `(type_code,type_version)` 唯一 |
+| `workflow.debug_snapshot` | `workflow_id, definition_json, content_hash, expires_at` | 按 `expires_at` 清理 |
+| `workflow.template` | `workspace_id, name, definition_json, status` | 模板复制后形成独立草稿 |
+| `workflow.environment` | `workspace_id, name, value_json, status` | `(workspace_id,name)` 唯一，不存秘密 |
+| `workflow.secret_ref` | `workspace_id, name, provider_type, secret_ref, status` | `(workspace_id,name)` 唯一 |
+
+DSL 顶层结构：
+
+```json
+{
+  "schemaVersion": "1.0",
+  "inputs": [{"name": "question", "type": "string", "required": true}],
+  "outputs": [{"name": "answer", "type": "string", "value": "${llm.text}"}],
+  "nodes": [
+    {"id": "start", "type": "start", "typeVersion": "1.0.0", "config": {}},
+    {"id": "llm", "type": "llm", "typeVersion": "1.0.0", "config": {"prompt": "${start.question}"}},
+    {"id": "end", "type": "end", "typeVersion": "1.0.0", "config": {}}
+  ],
+  "edges": [
+    {"id": "e1", "source": "start", "sourcePort": "out", "target": "llm", "targetPort": "in"},
+    {"id": "e2", "source": "llm", "sourcePort": "out", "target": "end", "targetPort": "in"}
+  ],
+  "ui": {"nodes": {"start": {"x": 80, "y": 160}, "llm": {"x": 320, "y": 160}}}
+}
+```
+
+发布前后端都要校验，但后端是最终权威：节点类型/版本存在、端口合法、普通环路禁止、引用可达且类型兼容、必填配置完整、开始/结束节点满足约束、子流程无递归、循环有次数和时间上限。
+
+### 3.4 工作流运行与可靠任务
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `runtime.execution` | `execution_id, workspace_id, source_type, source_version_id, caller_type, caller_id, request_id, status, input_json, output_ref, started_at, finished_at` | `execution_id` 唯一；调用方幂等唯一键 |
+| `runtime.workflow_run` | `execution_id, workflow_id, workflow_version_id, debug_snapshot_id, status, input_json, output_json` | 正式版本/调试快照二选一 |
+| `runtime.node_run` | `run_id, node_id, instance_path, status, input_ref, output_ref, elapsed_ms` | `(run_id,instance_path)` 唯一 |
+| `runtime.node_attempt` | `node_run_id, attempt_no, status, error_code, error_message, started_at, finished_at` | `(node_run_id,attempt_no)` 唯一 |
+| `runtime.edge_state` | `run_id, edge_instance_path, state` | `(run_id,edge_instance_path)` 唯一 |
+| `runtime.run_event` | `run_id, seq, event_type, node_run_id, payload_json` | `(run_id,seq)` 唯一；断线补读 |
+| `runtime.checkpoint` | `run_id, revision, state_json` | `(run_id,revision)` 唯一 |
+| `runtime.workflow_task` | `run_id, node_run_id, task_type, status, available_at, lease_until, lease_owner, fencing_token, attempt_count, max_attempts` | 待领取部分索引 |
+| `runtime.variable_snapshot` | `run_id, scope_path, variable_key, value_ref, revision` | `(run_id,scope_path,variable_key,revision)` 唯一 |
+| `runtime.artifact` | `run_id, node_run_id, object_key, sha256, size_bytes, expires_at` | 大值/文件移至对象存储 |
+| `runtime.outbox` | `aggregate_type, aggregate_id, event_type, payload_json, status, next_attempt_at, attempt_count` | 待发布部分索引 |
+| `runtime.inbox` | `consumer, message_id, processed_at, result_hash` | `(consumer,message_id)` 唯一，消费者去重 |
+
+任务领取建议使用：
+
+```sql
+SELECT id
+FROM runtime.workflow_task
+WHERE status = 'queued' AND available_at <= now()
+ORDER BY available_at, id
+FOR UPDATE SKIP LOCKED
+LIMIT 20;
+```
+
+随后在同一事务中更新 `status/lease_until/lease_owner/fencing_token`。RabbitMQ 消息只携带任务 ID；即使消息重复，数据库状态和 fencing token 仍阻止重复提交结果。
+
+### 3.5 知识库与向量服务
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `knowledge.knowledge_base` | `workspace_id, code, name, embedding_model_id, dimension, chunk_policy_json, active_index_id, status` | `(workspace_id,code)` 唯一 |
+| `knowledge.document` | `knowledge_base_id, title, object_key, sha256, mime_type, parse_status, indexing_status` | 同知识库可按摘要防重复 |
+| `knowledge.document_version` | `document_id, version_no, object_key, sha256, parser_version, status` | `(document_id,version_no)` 唯一 |
+| `knowledge.segment` | `document_version_id, segment_no, content, token_count, metadata_json` | `(document_version_id,segment_no)` 唯一；全文索引可选 |
+| `knowledge.vector_index` | `knowledge_base_id, index_code, embedding_model_id, model_version, dimension, distance_metric, active_revision, status` | `(knowledge_base_id,index_code)` 唯一；只保存逻辑索引信息 |
+| `knowledge.vector_record` | `vector_index_id, segment_id, vector_id, content_hash, indexed_revision, status` | `(vector_index_id,segment_id)`、`vector_id` 唯一；不保存向量值 |
+| `knowledge.index_job` | `vector_index_id, document_version_id, job_type, target_revision, status, attempt_count, error_code` | 待处理任务索引 |
+
+`agent_platform` 只保存分段事实、逻辑索引和 vectorId 映射，不保存向量值，也不直接连接 pgvector/Milvus。第一版建议在知识库创建时锁定 Embedding 模型、模型版本、维度和距离算法；更换模型时创建新的索引 revision 并完成后台重建，再原子切换活动 revision。
+
+Vector Service 查询必须强制注入 `workspace_id` 和 `knowledge_base_id` 过滤，再按距离排序。调用方只能传受支持的结构化过滤字段，不允许传底层数据库表达式。索引类型和参数根据真实数据压测决定，不在设计阶段盲目固定 HNSW/IVFFlat 参数。
+
+Vector Service 自有数据库建议包含：
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `control.backend` | `backend_code, backend_type, endpoint_ref, secret_ref, config_json, status` | `backend_code` 唯一；连接信息不返回业务方 |
+| `control.logical_index` | `index_code, workspace_id, knowledge_base_id, dimension, distance_metric, active_revision, status` | `(workspace_id,index_code)` 唯一 |
+| `control.index_revision` | `logical_index_id, revision, backend_id, physical_index_name, embedding_model, model_version, status, vector_count` | `(logical_index_id,revision)` 唯一 |
+| `control.migration_job` | `logical_index_id, source_revision, target_revision, phase, status, checkpoint_json, validation_json` | 同逻辑索引最多一个活动迁移 |
+| `store.vector_item` | `revision_id, vector_id, embedding vector(n), metadata_json, content_hash, updated_at` | `(revision_id,vector_id)` 唯一；仅 pgvector 适配器使用 |
+
+`physical_index_name` 只能由服务端生成，不能由 API 调用方指定。若后端切换为 Milvus，`store.vector_item` 不再作为事实来源；事实来源仍是 `agent_platform.knowledge.segment`。重建由 Knowledge Worker 读取分段、调用 Model Gateway 生成向量，再批量写入 Vector Service 的目标 revision；Vector Service 本身不绑定 Embedding 厂商。
+
+内部查询契约示例：
+
+```json
+{
+  "workspaceId": "019...",
+  "knowledgeBaseId": "019...",
+  "indexCode": "kb-law-main",
+  "indexVersion": "3",
+  "vector": [0.012, -0.031],
+  "topK": 8,
+  "filter": {"documentIds": ["019..."], "status": "active"}
+}
+```
+
+返回稳定的 `vectorId`、`score`、`segmentId` 和允许公开的 metadata，不返回物理集合名。知识库服务再按 segmentId 从业务库读取正文并做最终权限复核，避免把向量库当作权限事实来源。
+
+### 3.6 工具与外部集成
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `integration.endpoint` | `workspace_id, code, base_url, allowed_methods, network_policy_id, secret_ref, status` | `(workspace_id,code)` 唯一 |
+| `integration.tool` | `workspace_id, code, name, tool_type, endpoint_id, input_schema, output_schema, config_json, status` | `(workspace_id,code)` 唯一 |
+| `integration.openapi_document` | `workspace_id, name, source_object_key, parsed_json, content_hash, status` | 按 hash 检测重复版本 |
+| `integration.mcp_server` | `workspace_id, code, endpoint, transport, protocol_version, secret_ref, status` | `(workspace_id,code)` 唯一 |
+| `integration.network_policy` | `workspace_id, name, allowed_hosts, allowed_cidrs, deny_private_network` | 策略变更审计 |
+
+### 3.7 发布、开放应用与调用
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `openapi.publish_service` | `workspace_id, service_code, name, source_type, source_id, default_version_id, status` | `service_code` 全局唯一或域名空间唯一 |
+| `openapi.publish_version` | `publish_id, version_no, source_version_id, input_schema, output_schema, config_snapshot, status` | `(publish_id,version_no)` 唯一；不可变 |
+| `openapi.publish_channel` | `publish_version_id, channel, config_json, status` | `(publish_version_id,channel)` 唯一 |
+| `openapi.plugin_document` | `publish_version_id, manifest_json, openapi_31_json, openapi_30_json` | `publish_version_id` 唯一 |
+| `openapi.mcp_tool` | `publish_version_id, tool_name, description, tool_schema, status` | `tool_name` 唯一 |
+| `openapi.application` | `app_code, name, owner_org_id, owner_name, status, network_policy_json` | `app_code` 唯一 |
+| `openapi.application_credential` | `app_id, credential_type, key_prefix, secret_hash, expires_at, revoked_at` | `key_prefix` 唯一；仅创建时返回明文 |
+| `openapi.application_grant` | `app_id, publish_id, publish_version_id, channel, scope_json, status` | 防重复授权；明确空版本表示跟随默认版本 |
+| `openapi.application_quota` | `app_id, publish_id, qps_limit, concurrency_limit, daily_limit, token_limit` | `(app_id,publish_id)` 唯一 |
+| `openapi.application_ip_rule` | `app_id, cidr, rule_type, priority` | `(app_id,cidr,rule_type)` 唯一 |
+| `openapi.conversation` | `app_id, publish_id, external_user_ref, status, expires_at` | `(app_id,id)` 查询索引 |
+| `openapi.conversation_message` | `conversation_id, sequence_no, role, content_ref, token_count` | `(conversation_id,sequence_no)` 唯一 |
+| `openapi.callback_config` | `app_id, name, endpoint_id, secret_ref, subscribed_events, status` | 只引用预登记 Endpoint |
+| `openapi.callback_delivery` | `execution_id, callback_config_id, event_id, attempt_no, status, next_retry_at, response_code` | `(event_id,attempt_no)` 唯一 |
+| `audit.open_call_log` | `execution_id, app_id, publish_version_id, channel, request_id, status, elapsed_ms, client_ip` | 按月分区；多维查询索引 |
+
+幂等约束应落在数据库，而不是只依赖 Redis：
+
+```sql
+UNIQUE (caller_id, source_type, source_version_id, request_id)
+```
+
+同时保存请求体规范化后的 `request_hash`。同一幂等键且 hash 相同返回原任务/结果；hash 不同返回 409。
+
+## 4. 课程平台表
+
+### 4.1 身份与组织
+
+课程平台维护自己的 `iam.user_account`、`iam.organization`、`iam.role`、`iam.role_permission`。它们由学校主数据同步，但授权和状态由课程平台独立使用，智能体平台停机不影响登录后的课程业务。
+
+### 4.2 课程建设
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `course.category` | `org_id, parent_id, name, sort_order, status` | 同父节点名称可唯一；防循环 |
+| `course.course_info` | `org_id, category_id, code, title, owner_id, current_version_id, published_version_id, status` | `(org_id,code)` 唯一 |
+| `course.course_version` | `course_id, version_no, title, summary, description_json, cover_file_id, status` | `(course_id,version_no)` 唯一 |
+| `course.course_teacher` | `course_id, user_id, role_code` | `(course_id,user_id,role_code)` 唯一 |
+| `course.chapter` | `course_version_id, parent_id, title, sort_order, path, status` | 父子必须同版本；`path` 支持树查询 |
+| `course.content_block` | `chapter_id, block_type, content_json, sort_order, status` | `(chapter_id,sort_order)` 索引 |
+| `course.course_resource` | `course_version_id, chapter_id, resource_id, resource_file_id, sort_order` | 固定到具体文件版本；引用唯一 |
+
+`course_info` 是稳定入口，`course_version` 是内容快照。学生始终读取 `published_version_id`，教师编辑 `current_version_id` 对应的草稿，避免编辑过程影响已发布课程。
+
+### 4.3 资源与文件
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `resource.category` | `org_id, parent_id, name, sort_order, status` | 分类树防循环 |
+| `resource.resource_info` | `org_id, category_id, title, owner_id, resource_type, visibility, status` | 按组织、分类、类型和状态索引 |
+| `resource.file_object` | `bucket, object_key, original_name, mime_type, size_bytes, sha256, storage_status, scan_status` | `(bucket,object_key)` 唯一；sha256 索引 |
+| `resource.resource_file` | `resource_id, file_object_id, version_no, variant, source_file_id, status` | `(resource_id,version_no,variant)` 唯一 |
+| `resource.tag` | `org_id, name` | `(org_id,name)` 唯一 |
+| `resource.resource_tag` | `resource_id, tag_id` | 组合主键 |
+| `resource.share` | `resource_id, subject_type, subject_id, permission, expires_at` | 授权元组唯一 |
+| `resource.preview_job` | `resource_file_id, job_type, status, attempt_count, output_file_id, error_code` | 待处理部分索引 |
+| `audit.resource_access_log` | `resource_id, resource_file_id, user_id, action, client_ip` | 按月分区 |
+
+删除资源时先标记删除并阻止新引用；只有不存在发布版本引用、审核中引用和保留期要求时，后台回收任务才能删除对象。原文件和预览派生文件分别记录，不能覆盖原文件。
+
+### 4.4 审核与发布
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `course.review_request` | `course_version_id, submitted_by, status, submitted_at, current_step` | 一个版本同一时刻最多一个活动审核 |
+| `course.review_action` | `review_request_id, step_no, reviewer_id, decision, comment, acted_at` | 审核历史不可修改 |
+| `course.publish_record` | `course_id, course_version_id, action, operator_id, effective_at` | 发布/下架历史不可修改 |
+
+建议状态流：
+
+```text
+draft -> in_review -> approved -> published -> archived
+               \-> rejected -> draft
+published -> unpublished -> archived
+```
+
+状态切换必须在事务内完成，并写 `publish_record`/审计事件。不能通过普通更新接口任意设置状态。
+
+### 4.5 学习与统计
+
+| 表 | 核心字段 | 关键约束/索引 |
+|---|---|---|
+| `learning.course_member` | `course_id, user_id, source, status, joined_at` | `(course_id,user_id)` 唯一 |
+| `learning.favorite` | `course_id, user_id, created_at` | `(course_id,user_id)` 唯一 |
+| `learning.event` | `event_id, user_id, course_id, course_version_id, chapter_id, resource_id, event_type, position_sec, duration_sec, occurred_at, received_at` | `event_id` 唯一；按月分区 |
+| `learning.progress` | `user_id, course_id, course_version_id, chapter_id, resource_key, position_sec, progress, completed_at, last_at` | 规范化 `resource_key` 后建立唯一约束 |
+| `learning.course_stat_daily` | `stat_date, course_id, learner_count, view_count, completion_count, learning_seconds` | `(stat_date,course_id)` 唯一 |
+| `learning.resource_stat_daily` | `stat_date, resource_id, view_count, download_count, learning_seconds` | `(stat_date,resource_id)` 唯一 |
+
+`learning.event` 是追加式事实，`learning.progress` 是可重建的当前状态。客户端重复上报使用 `event_id` 去重；服务端校验课程成员、已发布版本和位置范围。统计表由 Worker 增量聚合，不在页面查询时扫描全部事件。
+
+空资源维度不要依赖多列 NULL 唯一约束。建议生成稳定 `resource_key`：章节本身用 `chapter:{id}`，具体资源用 `resource:{id}`，再建立：
+
+```sql
+UNIQUE (user_id, course_id, course_version_id, chapter_id, resource_key)
+```
+
+## 5. 主要关系
+
+```mermaid
+erDiagram
+    WORKSPACE ||--o{ AGENT_INFO : owns
+    AGENT_INFO ||--o{ AGENT_VERSION : versions
+    WORKSPACE ||--o{ WORKFLOW_INFO : owns
+    WORKFLOW_INFO ||--|| WORKFLOW_DRAFT : has
+    WORKFLOW_INFO ||--o{ WORKFLOW_VERSION : versions
+    WORKFLOW_VERSION ||--o{ WORKFLOW_RUN : executes
+    WORKFLOW_RUN ||--o{ NODE_RUN : contains
+    NODE_RUN ||--o{ NODE_ATTEMPT : retries
+    WORKFLOW_RUN ||--o{ RUN_EVENT : emits
+    KNOWLEDGE_BASE ||--o{ DOCUMENT : contains
+    DOCUMENT ||--o{ DOCUMENT_VERSION : versions
+    DOCUMENT_VERSION ||--o{ SEGMENT : splits
+    SEGMENT ||--|| EMBEDDING : indexed_as
+    PUBLISH_SERVICE ||--o{ PUBLISH_VERSION : releases
+    PUBLISH_VERSION ||--o{ PUBLISH_CHANNEL : exposes
+    APPLICATION ||--o{ APPLICATION_GRANT : receives
+    PUBLISH_SERVICE ||--o{ APPLICATION_GRANT : authorizes
+```
+
+```mermaid
+erDiagram
+    CATEGORY ||--o{ COURSE_INFO : categorizes
+    COURSE_INFO ||--o{ COURSE_VERSION : versions
+    COURSE_VERSION ||--o{ CHAPTER : contains
+    CHAPTER ||--o{ CONTENT_BLOCK : contains
+    COURSE_VERSION ||--o{ COURSE_RESOURCE : references
+    RESOURCE_INFO ||--o{ RESOURCE_FILE : versions
+    RESOURCE_FILE }o--|| FILE_OBJECT : stored_as
+    RESOURCE_INFO ||--o{ COURSE_RESOURCE : used_by
+    COURSE_VERSION ||--o{ REVIEW_REQUEST : reviewed_by
+    COURSE_INFO ||--o{ COURSE_MEMBER : enrolls
+    COURSE_INFO ||--o{ LEARNING_PROGRESS : tracks
+```
+
+## 6. 关键索引与分区
+
+### 6.1 必备索引模式
+
+- 所有外键列显式建索引；PostgreSQL 不会自动为外键创建索引。
+- 列表页：`(workspace_id, status, updated_at desc, id)` 或 `(org_id, status, updated_at desc, id)`。
+- 任务领取：对 `status in ('queued','retry')` 建 `(available_at,id)` 部分索引。
+- 运行查询：`(workspace_id, created_at desc)`、`(source_version_id, created_at desc)`、`execution_id`。
+- 事件补读：`(run_id, seq)` 唯一索引。
+- 开放审计：`(app_id, created_at desc)`、`(publish_version_id, created_at desc)`、`request_id`。
+- 学习事件：`(user_id, course_id, occurred_at desc)` 和 `(course_id, occurred_at)`。
+- 软删除唯一键采用 `where deleted_at is null` 的部分唯一索引。
+
+示例：
+
+```sql
+CREATE INDEX ix_workflow_task_ready
+ON runtime.workflow_task (available_at, id)
+WHERE status IN ('queued', 'retry');
+
+CREATE UNIQUE INDEX ux_workflow_code_active
+ON workflow.workflow_info (workspace_id, code)
+WHERE deleted_at IS NULL;
+```
+
+### 6.2 分区候选
+
+第一版只对确定为大体量且追加写的表按月分区：
+
+- `runtime.run_event`
+- `audit.open_call_log`
+- `audit.resource_access_log`
+- `learning.event`
+- `runtime.model_call`（达到阈值后）
+
+不要过早给所有表分区。上线前用容量模型确定分区保留时长，并保证跨月唯一键、清理、归档和备份流程经过验证。
+
+## 7. 一致性和事务边界
+
+| 场景 | 事务规则 |
+|---|---|
+| 发布智能体/工作流 | 创建不可变版本、更新发布指针、写 Outbox 在同一数据库事务 |
+| 提交/审核/发布课程 | 状态校验、审核记录、发布指针和 Outbox 同事务 |
+| 完成文件上传 | 校验对象摘要后落库；对象与数据库无法做分布式事务，用状态机和回收任务补偿 |
+| 创建执行任务 | 幂等记录、execution、workflow_task、Outbox 同事务 |
+| 消费消息 | 先用 Inbox 去重，再执行业务并提交；成功后 ACK |
+| 向量入库 | 分段为事实，Embedding 为可重建索引；失败进入 index_job 重试 |
+
+跨数据库不做分布式事务。公共主数据通过带版本的同步事件或学校接口分别落入两库，允许短暂最终一致，必须可重放和对账。
+
+## 8. 数据保留初始建议
+
+以下只是初始值，需由学校确认：
+
+| 数据 | 在线保留 | 后续处理 |
+|---|---:|---|
+| 工作流节点详细事件 | 90 天 | 脱敏归档或删除 |
+| 开放 API/MCP 审计 | 180 天 | 按安全制度归档 |
+| 调试快照和临时产物 | 7～30 天 | 自动清理 |
+| 回调投递明细 | 90 天 | 保留最终状态摘要 |
+| 学习原始事件 | 1 年 | 归档；汇总长期保留 |
+| 发布版本、审核记录 | 长期 | 被引用期间不得删除 |
+| 原始课程资源 | 课程和法规要求期间 | 延迟回收且检查引用 |
+
+## 9. DDL 评审清单
+
+在生成正式迁移脚本时逐表检查：
+
+- 主键、外键、唯一约束、检查约束和外键删除行为是否明确。
+- 隔离键是否存在且进入唯一约束和主要索引。
+- 状态是否只能通过领域命令合法迁移。
+- JSONB 中是否混入本应可约束、可索引的关键字段。
+- 密钥、个人信息和模型输入输出是否有加密、脱敏、授权和保留策略。
+- 大表是否有容量估算、分区、归档和删除方案。
+- 每个队列消费者是否有 Inbox/业务幂等规则。
+- 文件/向量等非事务资源是否有失败补偿和孤儿清理任务。
+- 发布版本、课程版本和运行记录是否能支持审计及恢复。
+- 迁移是否提供向前执行、数据校验和可操作的回退方案。

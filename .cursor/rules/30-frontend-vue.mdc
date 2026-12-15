@@ -1,0 +1,20 @@
+---
+description: Vue and TypeScript frontend rules
+globs:
+  - "src/Web/**/*.ts"
+  - "src/Web/**/*.vue"
+  - "src/Web/**/*.tsx"
+alwaysApply: false
+---
+
+# Frontend Rules
+
+- 使用 Vue 3 Composition API、TypeScript strict、Pinia 和统一请求层。
+- 页面不得自行拼接权限规则；路由和按钮控制只改善体验，服务端仍做最终鉴权。
+- API 类型优先从 OpenAPI 生成，禁止同一 DTO 在多个页面手写不同版本。
+- 工作流画布的 UI 元数据与运行 DSL 分离；位置、缩放和折叠不得影响执行语义。
+- 草稿保存携带 `rowVersion` 或 `If-Match`，409 冲突必须提示用户，不静默覆盖。
+- 长任务使用任务状态和事件流展示，页面刷新后能够从服务端恢复状态。
+- 所有上传显示校验、扫描、处理和失败状态；不得把对象存储永久地址直接暴露给用户。
+- 可访问性至少覆盖键盘焦点、表单标签、错误提示和基础对比度。
+

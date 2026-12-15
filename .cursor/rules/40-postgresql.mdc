@@ -1,0 +1,22 @@
+---
+description: PostgreSQL schema, migration, and query rules
+globs:
+  - "**/*.sql"
+  - "src/**/*Migration*.cs"
+  - "src/**/Migrations/**/*.cs"
+alwaysApply: false
+---
+
+# PostgreSQL Rules
+
+- 使用三个独立数据库和运行角色：`agent_platform/agent_app`、`course_platform/course_app`、`vector_service/vector_app`。
+- 主键使用应用侧 UUIDv7；时间使用 `timestamptz` 并以 UTC 保存。
+- 多租户表必须包含 `workspace_id` 或 `org_id`，唯一约束和主要索引包含隔离键。
+- PostgreSQL 不自动为外键创建索引；按查询和删除路径显式创建。
+- 关键状态、归属、外键和可查询字段使用普通列，不隐藏在 JSONB 中。
+- 正式版本表只允许插入和读取，不允许原地修改定义快照。
+- 软删除唯一键使用 `WHERE deleted_at IS NULL` 的部分唯一索引。
+- 大表仅在有容量依据时按月分区；迁移必须处理默认分区、归档和保留期。
+- 迁移脚本必须可重复审查、带前置检查，并提供数据验证与可操作回退说明。
+- 禁止业务应用直接连接 `vector_service`；向量写入和查询只经过 API。
+

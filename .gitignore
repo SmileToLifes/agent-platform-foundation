@@ -1,0 +1,17 @@
+# .NET build output
+**/bin/
+**/obj/
+.vs/
+
+# Local settings and secrets
+**/appsettings.Local.json
+*.user
+*.suo
+.env
+.env.*
+!.env.example
+
+# Test and tooling output
+TestResults/
+coverage/
+

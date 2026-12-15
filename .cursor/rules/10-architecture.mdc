@@ -1,0 +1,20 @@
+---
+description: Architecture boundaries and dependency direction
+alwaysApply: true
+---
+
+# Architecture Rules
+
+- 依赖方向为 `Api -> Application -> Domain`，Infrastructure 实现 Application/Domain 定义的接口。
+- Domain 不引用 ASP.NET Core、EF Core、RabbitMQ、Redis、对象存储 SDK 或第三方模型 SDK。
+- 模块之间通过应用服务接口、稳定契约或领域事件通信，禁止跨模块直接写表。
+- 跨数据库禁止分布式事务，使用 Outbox、Inbox、幂等和对账实现最终一致。
+- PostgreSQL 中的业务记录、任务、检查点和发布指针是事实来源。
+- RabbitMQ 只负责分发和唤醒，消息按至少一次投递设计，消费者必须幂等。
+- 大文件、知识文档和运行产物存对象存储，数据库只保存对象键和元数据。
+- 管理 API、开放 API 和 MCP 协议入口共享统一执行服务，但认证、限流和响应适配相互隔离。
+
+# Service Split Criteria
+
+仅当出现独立扩容、安全区隔离、发布节奏冲突或明确可靠性瓶颈时拆分服务。拆分前应记录 ADR，并证明模块契约已稳定。
+
