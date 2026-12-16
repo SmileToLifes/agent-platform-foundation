@@ -3,13 +3,17 @@ description: PostgreSQL schema, migration, and query rules
 globs:
   - "**/*.sql"
   - "src/**/*Migration*.cs"
+  - "src/Database/**/*.cs"
+  - "src/**/Configurations/**/*.cs"
   - "src/**/Migrations/**/*.cs"
 alwaysApply: false
 ---
 
 # PostgreSQL Rules
 
-- 使用三个独立数据库和运行角色：`agent_platform/agent_app`、`course_platform/course_app`、`vector_service/vector_app`。
+- Agent 持久化模块各自拥有 Schema、DbContext 和迁移历史表，各引擎独立维护 `src/Migrations/<Provider>/<Module>.Migrations.<Provider>/Migrations` 下的迁移和快照。模块内建立外键，跨模块仅保留稳定 ID，通过应用契约验证归属，禁止跨模块外键、导航属性和联表查询。
+- PostgreSQL 专用类型、SQL、索引谓词和时间表达式只放在对应适配项目。新增引擎需在真实数据库验证迁移、隔离、并发、幂等与回切。配置不得静默回退到其他提供程序。
+- 按阶段启用独立数据库和运行角色，P0 仅需 Agent 库。目标布局为 `agent_platform/agent_app`、`course_platform/course_app`、`vector_service/vector_app`。
 - 主键使用应用侧 UUIDv7；时间使用 `timestamptz` 并以 UTC 保存。
 - 多租户表必须包含 `workspace_id` 或 `org_id`，唯一约束和主要索引包含隔离键。
 - PostgreSQL 不自动为外键创建索引；按查询和删除路径显式创建。

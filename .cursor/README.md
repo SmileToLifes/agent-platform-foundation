@@ -1,5 +1,7 @@
 # Cursor Project Context
 
+所有手写代码遵循[中文注释规范](rules/05-comments.mdc)，覆盖接口、成员、前端组件、测试和 SQL。
+
 本目录为 Cursor 提供项目级规则、架构方案、数据库基线、运维手册、发布流程和实施计划。
 
 ```text

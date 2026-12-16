@@ -5,11 +5,19 @@ alwaysApply: true
 
 # Architecture Rules
 
-- 依赖方向为 `Api -> Application -> Domain`，Infrastructure 实现 Application/Domain 定义的接口。
+- Agent 后端采用原生 .NET，借鉴 ABP 分层。每个业务模块集中在 `src/AgentPlatform/Modules/<Module>/`，核心模块按五层建立同名前缀的独立程序集，随实际用例引入。
+- `<Module>.Domain` 定义领域规则与仓储接口。`<Module>.Application.Contracts` 定义 DTO、应用服务接口、错误码与版本化集成事件，二者互不引用。
+- `<Module>.Application` 引用本模块 Domain 和 Application.Contracts，负责用例编排、授权和事务边界。
+- `<Module>.EntityFrameworkCore` 引用本模块 Domain 实现仓储，按需引用 Application 中的持久化接口。持久化项目统一使用 EntityFrameworkCore 后缀，仓储放在 Repositories 目录。
+- `<Module>.HttpApi` 承载 Controller 或 Minimal API 端点，业务依赖仅限本模块 Application.Contracts。宿主在装配入口注册实现和映射端点，Worker 通过应用契约执行任务。
+- 按需增加 Integration、Redis、HttpApi.Client 等适配项目，拆分服务时以业务模块为单位。
+- `src/BuildingBlocks/` 按职责存放公共项目。`BuildingBlocks.Core` 仅含通用技术契约，`BuildingBlocks.AspNetCore` 供 Web 宿主及 HttpApi 引用。Worker 使用通用宿主。业务 DTO 由所属模块或服务的契约项目维护，向量 DTO 放在 `VectorService.Contracts`，存储适配器留在服务内部。
+- 公共消息、缓存、存储、可观测性组件随实际复用需求增加，不预建空项目。数据库组件继续使用 `Database.*`。
 - Domain 不引用 ASP.NET Core、EF Core、RabbitMQ、Redis、对象存储 SDK 或第三方模型 SDK。
-- 模块之间通过应用服务接口、稳定契约或领域事件通信，禁止跨模块直接写表。
+- 跨模块仅引用对方的 Application.Contracts，通过应用服务或版本化集成事件通信。领域事件仅在模块内处理。禁止循环依赖、跨模块仓储访问、直接读写对方表和共享写事务。
 - 跨数据库禁止分布式事务，使用 Outbox、Inbox、幂等和对账实现最终一致。
-- PostgreSQL 中的业务记录、任务、检查点和发布指针是事实来源。
+- 关系库默认 PostgreSQL，宿主按模块选择已注册的提供程序。厂商驱动、方言与专属映射隔离在 Database 和 Migrations 项目，五层业务模块不直接引用具体提供程序。
+- 模块关系库中的业务记录、任务、检查点和发布指针是事实来源。
 - RabbitMQ 只负责分发和唤醒，消息按至少一次投递设计，消费者必须幂等。
 - 大文件、知识文档和运行产物存对象存储，数据库只保存对象键和元数据。
 - 管理 API、开放 API 和 MCP 协议入口共享统一执行服务，但认证、限流和响应适配相互隔离。

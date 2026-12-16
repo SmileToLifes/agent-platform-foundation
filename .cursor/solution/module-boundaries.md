@@ -2,11 +2,13 @@
 
 ## Agent Platform
 
-`Identity`、`Model`、`Agent`、`Workflow`、`Knowledge`、`Tool`、`Publish`、`OpenApplication`、`Runtime`、`Audit`。
+`IdentityAccess`、`ModelGateway`、`Agents`、`Workflows`、`Knowledge`、`Tools`、`Publishing`、`OpenApplications`、`Runtime`、`Audit`。
 
-- `Workflow` 只依赖执行器抽象，不引用具体模型、向量库或 MCP SDK。
+每个模块一个目录。以 `src/AgentPlatform/Modules/Agents/` 为例，五个项目为 `Agents.Domain`、`Agents.Application.Contracts`、`Agents.Application`、`Agents.EntityFrameworkCore` 和 `Agents.HttpApi`。仓储接口和实现分别归 Domain 和 EntityFrameworkCore。依赖方向见[架构规则](../rules/10-architecture.mdc)，样板和验收见[实施方案](../../docs/01-技术选型与实施方案.md)第 4、5 节。
+
+- `Workflows` 只依赖执行器抽象，不引用具体模型、向量库或 MCP SDK。
 - `Knowledge` 拥有文档和分段，不拥有向量物理存储。
-- `Publish` 绑定不可变 source version，不复制可变草稿。
+- `Publishing` 绑定不可变 source version，不复制可变草稿。
 - `Runtime` 是所有渠道的统一执行入口，协议层不能绕过它直接调用节点。
 
 ## Course Platform
@@ -20,5 +22,5 @@
 
 ## Shared Building Blocks
 
-只共享技术能力和契约，不共享业务实体：异常映射、审计接口、Outbox/Inbox、时钟、ID 生成、对象存储接口、鉴权基础组件和可观测性。
+`BuildingBlocks.Core` 提供主体、审计和消息契约。`BuildingBlocks.AspNetCore` 只承载 Web 公共能力。向量请求和响应由 `VectorService.Contracts` 独立维护，禁止公共库依赖具体服务或业务模块。
 

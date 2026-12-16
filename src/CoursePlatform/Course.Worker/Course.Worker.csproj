@@ -5,7 +5,6 @@
     <AssemblyName>AgentPlatform.Course.Worker</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
   </ItemGroup>
 </Project>

@@ -4,6 +4,12 @@
     <AssemblyName>AgentPlatform.Agent.Api</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.8" PrivateAssets="all" />
+    <ProjectReference Include="../../Migrations/PostgreSql/Agents.Migrations.PostgreSql/Agents.Migrations.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\BuildingBlocks.AspNetCore\BuildingBlocks.AspNetCore.csproj" />
+    <ProjectReference Include="..\Modules\Agents\Agents.Application\Agents.Application.csproj" />
+    <ProjectReference Include="..\Modules\Agents\Agents.Application.Contracts\Agents.Application.Contracts.csproj" />
+    <ProjectReference Include="..\Modules\Agents\Agents.EntityFrameworkCore\Agents.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\Modules\Agents\Agents.HttpApi\Agents.HttpApi.csproj" />
   </ItemGroup>
 </Project>

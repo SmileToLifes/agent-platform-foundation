@@ -22,6 +22,8 @@
 | Course Platform | `course_platform` | `course-cover`, `course-resources`, `course-preview` |
 | Vector Service | `vector_service` 或外部向量引擎 | 无业务原文所有权 |
 
+Agent 默认使用 PostgreSQL，按 `Database:Modules:<Module>` 覆盖平台连接名、驱动和超时。提供程序和模块迁移包由宿主显式注册。目前仅 Agents 接入 PostgreSQL，其他引擎需完成[数据库适配验收](../../docs/01-技术选型与实施方案.md)。
+
 ## Core Flow
 
 1. Knowledge Worker 解析文件并持久化 segment。

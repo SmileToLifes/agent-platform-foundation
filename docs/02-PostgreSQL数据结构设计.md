@@ -4,7 +4,18 @@
 
 ## 1. 数据库部署方式
 
-初期可共用一个 PostgreSQL 18 集群，但必须建立两个数据库和两个登录角色：
+本文的类型、索引与 SQL 示例适用于 PostgreSQL。其他引擎按[实施方案第 2.4 节](01-技术选型与实施方案.md)独立适配。业务语义与物理存储的对应关系如下。
+
+| 必须保持的语义 | PostgreSQL 实现 | 其他引擎验证重点 |
+|---|---|---|
+| 主键和时间 | UUID、timestamptz、now() | Guid 往返、UTC 精度、数据库时钟与租约边界 |
+| 配置和快照 | jsonb | JSON 或文本映射，摘要按应用规范化内容计算 |
+| 未删除记录编码唯一 | 带条件的唯一索引 | 并发写入仅一方成功、删除后可复用编码 |
+| 幂等与任务领取 | 唯一约束、行锁、SKIP LOCKED | 原子竞争、事务回滚、领取公平性和死锁恢复 |
+
+Agents 使用 [PostgreSQL 迁移包](../src/Migrations/PostgreSql/Agents.Migrations.PostgreSql/Migrations)，沿用 `agent."__EFMigrationsHistory"` 和 `20261216142245_InitialAgents`。仅移动程序集无需重建表。已执行旧 SQL 但没有 EF 历史记录的库，须先比对实际结构并准备增量基线。其他数据库使用各自的迁移历史，禁止复制 PostgreSQL 历史行来跳过建表。
+
+按[实施方案](01-技术选型与实施方案.md)分阶段建库。P0 只需 `agent_platform`，接入向量服务时增加 `vector_service`，课程平台恢复建设后再启用 `course_platform`。三库可共用 PostgreSQL 18 集群，各自使用独立账号。下表为目标布局。
 
 | 数据库 | 登录角色 | 业务内容 | 扩展 |
 |---|---|---|---|
@@ -19,6 +30,8 @@ PostgreSQL cluster
 ├── agent_platform
 │   ├── iam
 │   ├── agent
+│   ├── model_gateway
+│   ├── publishing
 │   ├── workflow
 │   ├── knowledge
 │   ├── integration
@@ -70,6 +83,8 @@ deleted_at   timestamptz null
 
 ## 3. 智能体平台表
 
+以下为目标结构。[历史 SQL](../.cursor/sql/10-agent-platform.sql) 仍含跨模块外键、旧模型表和可空幂等字段。迁移前逐表核对归属，检查空键、重复键和孤立引用，异常数据单独处理并留存核对结果。跨模块关系仅表示逻辑引用，模块内保留外键。各模块独立迁移，参照 `runtime.outbox` 在各自 Schema 内建发件表，禁止共用 Runtime 的写事务。
+
 ### 3.1 IAM 与工作空间
 
 | 表 | 核心字段 | 关键约束/索引 |
@@ -86,13 +101,14 @@ deleted_at   timestamptz null
 
 | 表 | 核心字段 | 关键约束/索引 |
 |---|---|---|
-| `agent.model_provider` | `workspace_id, code, name, provider_type, base_url, secret_ref, status` | `(workspace_id,code)` 唯一；URL 需安全校验 |
-| `agent.model` | `provider_id, model_code, name, model_type, context_length, dimension, config_json, status` | `(provider_id,model_code)` 唯一 |
+| `model_gateway.model_provider` | `workspace_id, code, name, provider_type, base_url, secret_ref, status` | `(workspace_id,code)` 唯一；URL 需安全校验 |
+| `model_gateway.model` | `provider_id, model_code, name, model_type, context_length, dimension, config_json, status` | `(provider_id,model_code)` 唯一 |
+| `model_gateway.model_revision` | `workspace_id, model_id, revision, provider_model_ref, config_json, content_hash` | `(model_id,revision)` 唯一，配置不可变，不含凭证明文 |
 | `agent.agent_info` | `workspace_id, code, name, description, owner_id, status` | `(workspace_id,code)` 唯一 |
 | `agent.agent_draft` | `agent_id, config_json, input_schema, output_schema, row_version` | `agent_id` 主键，一份当前草稿 |
-| `agent.agent_version` | `agent_id, version_no, config_json, input_schema, output_schema, content_hash` | `(agent_id,version_no)` 唯一；发布后不可更新 |
+| `agent.agent_version` | `agent_id, version_no, config_json, input_schema, output_schema, content_hash` | `(agent_id,version_no)` 唯一；生成后不可更新 |
 | `agent.agent_dependency` | `agent_version_id, resource_type, resource_id, resource_version_id` | 防止删除仍被版本引用的资源 |
-| `runtime.model_call` | `execution_id, model_id, status, input_tokens, output_tokens, elapsed_ms, error_code` | `(model_id,created_at)`、`execution_id` 索引 |
+| `model_gateway.model_call` | `workspace_id, execution_id, call_id, model_id, model_revision_id, status, result_ref, input_tokens, output_tokens, elapsed_ms, error_code` | `(workspace_id,call_id)` 唯一，`execution_id` 逻辑引用，重复请求复用已确认结果 |
 
 `agent_version.config_json` 保存提示词、模型参数和上下文策略，但知识库、工具、子工作流等依赖同时写入 `agent_dependency`，便于引用检查、权限校验和影响分析。
 
@@ -135,31 +151,36 @@ DSL 顶层结构：
 
 | 表 | 核心字段 | 关键约束/索引 |
 |---|---|---|
-| `runtime.execution` | `execution_id, workspace_id, source_type, source_version_id, caller_type, caller_id, request_id, status, input_json, output_ref, started_at, finished_at` | `execution_id` 唯一；调用方幂等唯一键 |
+| `runtime.execution` | `execution_id, workspace_id, source_type, source_version_id, caller_type, caller_id, idempotency_key, request_hash, request_id, config_snapshot, model_revision_id, status, cancel_requested_at, input_json, output_json, output_ref, started_at, finished_at` | `execution_id` 唯一；调用方幂等唯一键 |
 | `runtime.workflow_run` | `execution_id, workflow_id, workflow_version_id, debug_snapshot_id, status, input_json, output_json` | 正式版本/调试快照二选一 |
 | `runtime.node_run` | `run_id, node_id, instance_path, status, input_ref, output_ref, elapsed_ms` | `(run_id,instance_path)` 唯一 |
 | `runtime.node_attempt` | `node_run_id, attempt_no, status, error_code, error_message, started_at, finished_at` | `(node_run_id,attempt_no)` 唯一 |
 | `runtime.edge_state` | `run_id, edge_instance_path, state` | `(run_id,edge_instance_path)` 唯一 |
 | `runtime.run_event` | `run_id, seq, event_type, node_run_id, payload_json` | `(run_id,seq)` 唯一；断线补读 |
 | `runtime.checkpoint` | `run_id, revision, state_json` | `(run_id,revision)` 唯一 |
-| `runtime.workflow_task` | `run_id, node_run_id, task_type, status, available_at, lease_until, lease_owner, fencing_token, attempt_count, max_attempts` | 待领取部分索引 |
+| `runtime.workflow_task` | `execution_id, run_id, node_run_id, task_type, status, available_at, lease_until, lease_owner, fencing_token, attempt_count, max_attempts, call_id, dispatched_at` | `execution_id` 引用 `runtime.execution.id`，单次模型任务无需工作流和节点记录 |
 | `runtime.variable_snapshot` | `run_id, scope_path, variable_key, value_ref, revision` | `(run_id,scope_path,variable_key,revision)` 唯一 |
 | `runtime.artifact` | `run_id, node_run_id, object_key, sha256, size_bytes, expires_at` | 大值/文件移至对象存储 |
 | `runtime.outbox` | `aggregate_type, aggregate_id, event_type, payload_json, status, next_attempt_at, attempt_count` | 待发布部分索引 |
 | `runtime.inbox` | `consumer, message_id, processed_at, result_hash` | `(consumer,message_id)` 唯一，消费者去重 |
 
-任务领取建议使用：
+P0 在 `runtime.execution` 本行落实幂等约束（见 3.7），小结果直接存 `output_json`。对外返回 `execution_id`，模块内部任务关联用 UUID 主键 `id`。单次执行只允许一个初始模型任务，可对 `execution_id` 建 `task_type = 'agent_once'` 的部分唯一索引。工作流专属表在阶段 3 按需引入。
+
+任务领取示例（批量上限按空闲并发槽位调整）：
 
 ```sql
 SELECT id
 FROM runtime.workflow_task
-WHERE status = 'queued' AND available_at <= now()
+WHERE status IN ('queued', 'retry') AND available_at <= now()
+  AND attempt_count < max_attempts
 ORDER BY available_at, id
 FOR UPDATE SKIP LOCKED
 LIMIT 20;
 ```
 
-随后在同一事务中更新 `status/lease_until/lease_owner/fencing_token`。RabbitMQ 消息只携带任务 ID；即使消息重复，数据库状态和 fencing token 仍阻止重复提交结果。
+同一事务内将任务改为 `running`，设置租约持有者和到期时间，递增 `attempt_count` 与 `fencing_token`，提交后才可派发。续租、派发标记和结果提交均校验任务 ID、运行态、持有者、令牌及 `lease_until > clock_timestamp()`。派发前另查取消标记，和取消操作按相同顺序锁定执行与任务。
+
+对 `running` 建 `(lease_until,id)` 部分索引。回收器锁定后复查过期条件，按实施方案 4.5 区分未派发、已派发和结果未知。超过尝试上限的任务不得留在可领取队列。仅启用 RabbitMQ 时投递唤醒消息，轮询仍可独立推进。
 
 ### 3.5 知识库与向量服务
 
@@ -219,11 +240,11 @@ Vector Service 自有数据库建议包含：
 
 | 表 | 核心字段 | 关键约束/索引 |
 |---|---|---|
-| `openapi.publish_service` | `workspace_id, service_code, name, source_type, source_id, default_version_id, status` | `service_code` 全局唯一或域名空间唯一 |
-| `openapi.publish_version` | `publish_id, version_no, source_version_id, input_schema, output_schema, config_snapshot, status` | `(publish_id,version_no)` 唯一；不可变 |
-| `openapi.publish_channel` | `publish_version_id, channel, config_json, status` | `(publish_version_id,channel)` 唯一 |
-| `openapi.plugin_document` | `publish_version_id, manifest_json, openapi_31_json, openapi_30_json` | `publish_version_id` 唯一 |
-| `openapi.mcp_tool` | `publish_version_id, tool_name, description, tool_schema, status` | `tool_name` 唯一 |
+| `publishing.publish_service` | `workspace_id, service_code, name, source_type, source_id, default_version_id, status` | `service_code` 全局唯一或域名空间唯一 |
+| `publishing.publish_version` | `publish_id, version_no, source_version_id, input_schema, output_schema, config_snapshot, status` | `(publish_id,version_no)` 唯一；不可变 |
+| `publishing.publish_channel` | `publish_version_id, channel, config_json, status` | `(publish_version_id,channel)` 唯一 |
+| `publishing.plugin_document` | `publish_version_id, manifest_json, openapi_31_json, openapi_30_json` | `publish_version_id` 唯一 |
+| `publishing.mcp_tool` | `publish_version_id, tool_name, description, tool_schema, status` | `tool_name` 唯一 |
 | `openapi.application` | `app_code, name, owner_org_id, owner_name, status, network_policy_json` | `app_code` 唯一 |
 | `openapi.application_credential` | `app_id, credential_type, key_prefix, secret_hash, expires_at, revoked_at` | `key_prefix` 唯一；仅创建时返回明文 |
 | `openapi.application_grant` | `app_id, publish_id, publish_version_id, channel, scope_json, status` | 防重复授权；明确空版本表示跟随默认版本 |
@@ -238,10 +259,10 @@ Vector Service 自有数据库建议包含：
 幂等约束应落在数据库，而不是只依赖 Redis：
 
 ```sql
-UNIQUE (caller_id, source_type, source_version_id, request_id)
+UNIQUE (workspace_id, caller_type, caller_id, source_type, source_version_id, idempotency_key)
 ```
 
-同时保存请求体规范化后的 `request_hash`。同一幂等键且 hash 相同返回原任务/结果；hash 不同返回 409。
+P0 固定版本执行要求上述列及 `request_hash` 非空。对校验后的输入和执行选项按约定规范化后计算 SHA-256，不包含跟踪 ID。先尝试插入，唯一键冲突时读取已提交记录并比对摘要，相同返回原执行，不同返回 409。仅插入成功方创建任务和 Outbox，三者同事务。保留期内不得清除去重依据。后续开放入口若支持默认版本，须按应用、服务和请求键持久化首次解析的版本，重试不得随默认指针漂移。
 
 ## 4. 课程平台表
 
@@ -387,7 +408,7 @@ WHERE deleted_at IS NULL;
 - `audit.open_call_log`
 - `audit.resource_access_log`
 - `learning.event`
-- `runtime.model_call`（达到阈值后）
+- `model_gateway.model_call`（达到阈值后）
 
 不要过早给所有表分区。上线前用容量模型确定分区保留时长，并保证跨月唯一键、清理、归档和备份流程经过验证。
 
@@ -395,7 +416,8 @@ WHERE deleted_at IS NULL;
 
 | 场景 | 事务规则 |
 |---|---|
-| 发布智能体/工作流 | 创建不可变版本、更新发布指针、写 Outbox 在同一数据库事务 |
+| 生成源版本 | Agents 或 Workflows 在本模块事务写不可变版本、依赖清单和本地 Outbox |
+| 发布与回滚 | Publishing 通过契约核验已提交的源版本，再在本地事务写发布记录、按预期旧值切换指针并写本地 Outbox。冲突时回滚本次发布，保留源版本 |
 | 提交/审核/发布课程 | 状态校验、审核记录、发布指针和 Outbox 同事务 |
 | 完成文件上传 | 校验对象摘要后落库；对象与数据库无法做分布式事务，用状态机和回收任务补偿 |
 | 创建执行任务 | 幂等记录、execution、workflow_task、Outbox 同事务 |

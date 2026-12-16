@@ -2,16 +2,22 @@
 description: ASP.NET Core and C# implementation rules
 globs:
   - "src/**/*.cs"
+  - "src/**/*.csproj"
   - "tests/**/*.cs"
 alwaysApply: false
 ---
 
 # Backend Rules
 
+- 执行全局中文注释规范，接口及实现、DTO 每个字段、私有成员、测试和路由都需要说明。保持 XML 文档生成开启，禁止忽略 CS1591。
+
 - 使用 .NET 10 LTS、ASP.NET Core 和 nullable reference types。
 - 公共异步方法接收 `CancellationToken`，不使用 `.Result`、`.Wait()` 或 `async void`。
 - API 返回稳定错误码、`requestId`/`traceId`，禁止向客户端暴露堆栈、连接串或上游密钥。
-- Controller 只做协议转换、输入校验和调用应用服务，不包含领域规则。
+- Agent 模块的 Controller 或 Minimal API 端点放在 HttpApi，负责协议转换、输入校验和调用应用契约。禁止直接使用仓储、DbContext 或应用服务实现类。
+- 聚合仓储接口放在 Domain/Repositories，实现在 EntityFrameworkCore/Repositories。仓储接口使用领域类型，不暴露 IQueryable、DbSet 或 EF Core 跟踪对象。Application.Contracts 不暴露领域实体。
+- 模块的 DbContext、通用 Configurations、仓储和持久化注册放在 EntityFrameworkCore。使用 AddPlatformDbContext 解析模块配置，厂商映射和迁移放在 `src/Migrations/<Provider>/<Module>.Migrations.<Provider>`。Application 负责定义事务边界，仓储不得自行提交导致业务数据与 Outbox 分开落库。
+- 用架构测试检查程序集依赖、跨模块引用和端点越层访问。
 - 使用依赖注入和 Options 模式；配置启动时校验，密钥通过 secret reference 注入。
 - EF Core 用于聚合写入和常规查询；热点只读路径可使用 Dapper，但不得绕过隔离和鉴权条件。
 - 所有外部调用设置连接、响应和总超时；重试仅用于明确可重试且幂等的操作。

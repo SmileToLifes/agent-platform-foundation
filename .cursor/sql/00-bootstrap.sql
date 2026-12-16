@@ -1,6 +1,7 @@
+-- 由管理员初始化平台数据库和登录角色，密码通过部署环境另行配置。
 \set ON_ERROR_STOP on
 
--- Run as a PostgreSQL administrator. Passwords are intentionally not assigned.
+-- 仅补建缺失的登录角色，保留已有账号配置。
 SELECT 'CREATE ROLE agent_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT'
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agent_app')
 \gexec
@@ -13,6 +14,7 @@ SELECT 'CREATE ROLE vector_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHER
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vector_app')
 \gexec
 
+-- 分库隔离各平台，数据库创建命令在事务外执行。
 SELECT 'CREATE DATABASE agent_platform OWNER agent_app ENCODING ''UTF8'' TEMPLATE template0'
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'agent_platform')
 \gexec
@@ -25,6 +27,7 @@ SELECT 'CREATE DATABASE vector_service OWNER vector_app ENCODING ''UTF8'' TEMPLA
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'vector_service')
 \gexec
 
+-- 移除公共权限并为对应应用角色设置连接和临时表权限。
 REVOKE ALL ON DATABASE agent_platform FROM PUBLIC;
 REVOKE ALL ON DATABASE course_platform FROM PUBLIC;
 REVOKE ALL ON DATABASE vector_service FROM PUBLIC;

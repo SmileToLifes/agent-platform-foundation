@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../Database/Database.PostgreSql/Database.PostgreSql.csproj" />
+    <ProjectReference Include="../../../AgentPlatform/Modules/Agents/Agents.EntityFrameworkCore/Agents.EntityFrameworkCore.csproj" />
+  </ItemGroup>
+</Project>

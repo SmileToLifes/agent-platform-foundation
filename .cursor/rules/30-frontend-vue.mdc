@@ -9,6 +9,8 @@ alwaysApply: false
 
 # Frontend Rules
 
+- 执行全局中文注释规范。Vue 文件头说明组件用途及主要交互，逐项说明 Props、Emits、Slots、状态与方法。请求函数写明接口用途、参数、响应和错误处理。生成的 API 类型从 OpenAPI 描述同步注释。
+
 - 使用 Vue 3 Composition API、TypeScript strict、Pinia 和统一请求层。
 - 页面不得自行拼接权限规则；路由和按钮控制只改善体验，服务端仍做最终鉴权。
 - API 类型优先从 OpenAPI 生成，禁止同一 DTO 在多个页面手写不同版本。

@@ -4,6 +4,7 @@
     <AssemblyName>AgentPlatform.VectorService.Api</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\BuildingBlocks.AspNetCore\BuildingBlocks.AspNetCore.csproj" />
+    <ProjectReference Include="../VectorService.Contracts/VectorService.Contracts.csproj" />
   </ItemGroup>
 </Project>
