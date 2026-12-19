@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../AgentPlatform/Modules/ModelGateway/ModelGateway.Application.Contracts/ModelGateway.Application.Contracts.csproj" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.5.0" />
+  </ItemGroup>
+</Project>

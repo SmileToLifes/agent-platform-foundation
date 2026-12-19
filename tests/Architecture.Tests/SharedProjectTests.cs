@@ -10,12 +10,26 @@ public sealed class SharedProjectTests
     [Theory]
     [InlineData("BuildingBlocks", "BuildingBlocks.Core")]
     [InlineData("AgentPlatform", "VectorService.Contracts")]
+    [InlineData("AgentPlatform/Modules/Tools", "Tools.Application.Contracts")]
+    [InlineData("AgentPlatform/Modules/ModelGateway", "ModelGateway.Application.Contracts")]
     public void ContractsRemainStandalone(string folder, string project)
     {
-        var xml = LoadProject(folder, project);
+        var xml = LoadProject(new ProjectLocation { Folder = folder, Project = project });
         Assert.Empty(xml.Descendants("ProjectReference"));
         Assert.Empty(xml.Descendants("FrameworkReference"));
         Assert.Empty(xml.Descendants("PackageReference"));
+    }
+
+    /// <summary>限制执行循环的依赖方向，模型和 MCP SDK 只能由适配器装配。</summary>
+    [Fact]
+    public void RuntimeOnlyUsesBusinessContracts()
+    {
+        var xml = LoadProject(new ProjectLocation { Folder = "AgentPlatform/Modules/Runtime", Project = "Runtime.Application" });
+        Assert.Empty(xml.Descendants("PackageReference"));
+        var references = xml.Descendants("ProjectReference")
+            .Select(r => Path.GetFileNameWithoutExtension(r.Attribute("Include")!.Value.Replace('\\', '/')))
+            .Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(["ModelGateway.Application.Contracts", "Tools.Application.Contracts"], references);
     }
 
     /// <summary>确保当前后台服务使用通用宿主，不直接引用公共 Web 项目或 ASP.NET Core 运行时。</summary>
@@ -26,7 +40,7 @@ public sealed class SharedProjectTests
     [InlineData("CoursePlatform", "Course.Worker")]
     public void WorkersDoNotRequireWebHosting(string folder, string project)
     {
-        var xml = LoadProject(folder, project);
+        var xml = LoadProject(new ProjectLocation { Folder = folder, Project = project });
         Assert.DoesNotContain(xml.Descendants("FrameworkReference"),
             r => (string?)r.Attribute("Include") == "Microsoft.AspNetCore.App");
         Assert.DoesNotContain(xml.Descendants("ProjectReference"),
@@ -34,11 +48,19 @@ public sealed class SharedProjectTests
                 StringComparison.OrdinalIgnoreCase) == true);
     }
 
-    /// <summary>按仓库布局读取项目文件，避免依赖测试进程的工作目录。</summary>
-    /// <param name="folder">源码根目录下的项目分组。</param>
-    /// <param name="project">与目录同名的项目文件名，不带扩展名。</param>
-    /// <returns>用于检查声明依赖的项目 XML。</returns>
-    private static XDocument LoadProject(string folder, string project) =>
-        XDocument.Load(Path.GetFullPath(Path.Combine("../../../../../src", folder, project, project + ".csproj"),
-            AppContext.BaseDirectory));
+    /// <summary>待检查项目的相对位置。</summary>
+    private sealed class ProjectLocation
+    {
+        /// <summary>所属目录。</summary>
+        public required string Folder { get; init; }
+        /// <summary>项目名称。</summary>
+        public required string Project { get; init; }
+    }
+
+    /// <summary>按仓库布局读取项目文件。</summary>
+    /// <param name="location">项目位置。</param>
+    /// <returns>项目声明。</returns>
+    private static XDocument LoadProject(ProjectLocation location) =>
+        XDocument.Load(Path.GetFullPath(Path.Combine("../../../../../src", location.Folder, location.Project,
+            location.Project + ".csproj"), AppContext.BaseDirectory));
 }

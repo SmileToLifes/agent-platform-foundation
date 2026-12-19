@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../ModelGateway.Application.Contracts/ModelGateway.Application.Contracts.csproj" />
+    <ProjectReference Include="../ModelGateway.Domain/ModelGateway.Domain.csproj" />
+
+  </ItemGroup>
+</Project>

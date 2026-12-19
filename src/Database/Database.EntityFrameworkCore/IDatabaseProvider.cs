@@ -16,10 +16,8 @@ public interface IDatabaseProvider<TContext> where TContext : DbContext
     void Validate(DatabaseOptions settings);
 
     /// <summary>设置数据库驱动、命令超时、迁移程序集与历史表。</summary>
-    /// <param name="options">数据库上下文的配置构建器。</param>
-    /// <param name="connectionString">宿主解析出的连接串，未配置时可为空。</param>
-    /// <param name="commandTimeout">单条数据库命令的超时秒数。</param>
-    void Configure(DbContextOptionsBuilder options, string? connectionString, int commandTimeout);
+    /// <param name="request">构建器、连接及超时配置。</param>
+    void Configure(DatabaseConnectionOptions request);
 
     /// <summary>在通用模型上追加数据库提供程序专属映射。</summary>
     /// <param name="model">待追加专有映射的模型构建器。</param>

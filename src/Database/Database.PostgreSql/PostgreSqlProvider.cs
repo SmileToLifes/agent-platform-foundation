@@ -6,10 +6,12 @@ namespace Database.PostgreSql;
 
 /// <summary>绑定 PostgreSQL 驱动、模块迁移程序集和独立迁移历史表。</summary>
 /// <typeparam name="TContext">独占本模块数据模型和迁移历史的上下文类型。</typeparam>
-/// <param name="schema">与本提供程序迁移脚本一致的数据库模式。</param>
-public abstract class PostgreSqlProvider<TContext>(string schema) : IDatabaseProvider<TContext>
+public abstract class PostgreSqlProvider<TContext> : IDatabaseProvider<TContext>
     where TContext : DbContext
 {
+    /// <summary>模块独占的数据库模式。</summary>
+    protected abstract string Schema { get; }
+
     /// <summary>与配置项 Provider 匹配的驱动名称。</summary>
     public string Name => "PostgreSql";
 
@@ -18,26 +20,24 @@ public abstract class PostgreSqlProvider<TContext>(string schema) : IDatabasePro
     /// <exception cref="InvalidOperationException">模块配置与迁移包不兼容。</exception>
     public void Validate(DatabaseOptions settings)
     {
-        if (settings.Schema is not null && settings.Schema != schema)
+        if (settings.Schema is not null && settings.Schema != Schema)
             throw new InvalidOperationException(
-                $"{typeof(TContext).Name} migrations require PostgreSQL schema '{schema}'.");
+                $"{typeof(TContext).Name} migrations require PostgreSQL schema '{Schema}'.");
     }
 
     /// <summary>设置数据库驱动、命令超时、迁移程序集与历史表。</summary>
-    /// <param name="options">数据库上下文的配置构建器。</param>
-    /// <param name="connectionString">宿主解析出的连接串，未配置时可为空。</param>
-    /// <param name="commandTimeout">单条数据库命令的超时秒数。</param>
-    public void Configure(DbContextOptionsBuilder options, string? connectionString, int commandTimeout) =>
-        options.UseNpgsql(connectionString, pg => pg
-            .CommandTimeout(commandTimeout)
+    /// <param name="request">构建器、连接及超时配置。</param>
+    public void Configure(DatabaseConnectionOptions request) =>
+        request.Builder.UseNpgsql(request.ConnectionString, pg => pg
+            .CommandTimeout(request.CommandTimeout)
             .MigrationsAssembly(GetType().Assembly.GetName().Name)
-            .MigrationsHistoryTable("__EFMigrationsHistory", schema));
+            .MigrationsHistoryTable("__EFMigrationsHistory", Schema));
 
     /// <summary>在通用模型上追加数据库提供程序专属映射。</summary>
     /// <param name="model">待追加专有映射的模型构建器。</param>
     public void ConfigureModel(ModelBuilder model)
     {
-        model.HasDefaultSchema(schema);
+        model.HasDefaultSchema(Schema);
         ConfigureModule(model);
     }
 

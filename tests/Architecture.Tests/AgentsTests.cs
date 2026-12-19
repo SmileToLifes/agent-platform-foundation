@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 /// <summary>验证五层项目引用、访问范围以及真实数据库中的列表查询。</summary>
-public sealed class AgentsTests
+public sealed partial class AgentsTests
 {
     /// <summary>由测试输出目录定位的源码根目录，供项目引用及宿主测试使用。</summary>
     private static readonly string Source = Path.GetFullPath("../../../../../src", AppContext.BaseDirectory);
@@ -42,30 +42,41 @@ public sealed class AgentsTests
         }
     }
 
-    /// <summary>创建使用独立数据库配置的测试宿主，可按用例注入读取范围。</summary>
-    /// <param name="connection">仅供本次测试使用的数据库连接串。</param>
-    /// <param name="access">可选的测试读取范围，省略时使用宿主身份校验。</param>
-    /// <returns>由调用方负责释放的测试宿主工厂。</returns>
-    private static WebApplicationFactory<Program> CreateHost(string connection, AgentReadScope? access = null) =>
+    /// <summary>测试宿主的数据库和可选身份。</summary>
+    private sealed class HostOptions
+    {
+        /// <summary>独立测试连接。</summary>
+        public required string Connection { get; init; }
+        /// <summary>可选代理身份。</summary>
+        public AgentReadScope? Access { get; init; }
+    }
+
+    /// <summary>创建使用独立数据库配置的测试宿主。</summary>
+    /// <param name="options">测试连接和读取权限。</param>
+    /// <returns>由用例释放的测试宿主。</returns>
+    private static WebApplicationFactory<Program> CreateHost(HostOptions options) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseContentRoot(Path.Combine(Source, "AgentPlatform", "Agent.Api"));
             builder.UseSetting("Database:Modules:Agents:ConnectionStringName", "AgentsTest");
-            builder.UseSetting("ConnectionStrings:AgentsTest", connection);
-            if (access != null)
-                builder.ConfigureServices(s => s.AddSingleton<IAgentReadAccess>(new TestAccess(access)));
+            builder.UseSetting("ConnectionStrings:AgentsTest", options.Connection);
+            if (options.Access is { } access)
+                builder.ConfigureServices(s => s.AddSingleton<IAgentReadAccess>(new TestAccess { Current = access }));
         });
 
     /// <summary>为集成测试注入固定读取范围，避免依赖外部登录服务。</summary>
-    /// <param name="Current">测试指定的工作空间和所有者。</param>
-    private sealed record TestAccess(AgentReadScope Current) : IAgentReadAccess;
+    private sealed class TestAccess : IAgentReadAccess
+    {
+        /// <summary>测试指定的工作空间和所有者。</summary>
+        public required AgentReadScope Current { get; init; }
+    }
 
     /// <summary>验证匿名请求不能通过请求头选择工作空间，且数据库缺失时仅就绪检查失败。</summary>
     /// <returns>覆盖列表与健康端点的测试任务。</returns>
     [Fact]
     public async Task AnonymousRequestsCannotSupplyTheirOwnScope()
     {
-        await using var host = CreateHost("");
+        await using var host = CreateHost(new HostOptions { Connection = "" });
         using var client = host.CreateClient();
         client.DefaultRequestHeaders.Add("X-Request-Id", "test-request");
         client.DefaultRequestHeaders.Add("X-Workspace-Id", Guid.NewGuid().ToString());
@@ -84,7 +95,7 @@ public sealed class AgentsTests
         var connection = Environment.GetEnvironmentVariable("AGENTS_TEST_DATABASE")!;
         var workspace = Guid.CreateVersion7();
         var owner = Guid.CreateVersion7();
-        await using var host = CreateHost(connection, new AgentReadScope(workspace, owner));
+        await using var host = CreateHost(new HostOptions { Connection = connection, Access = new AgentReadScope { WorkspaceId = workspace, OwnerId = owner } });
         using var client = host.CreateClient();
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AgentsDbContext>();

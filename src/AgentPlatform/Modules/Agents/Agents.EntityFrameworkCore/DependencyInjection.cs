@@ -11,13 +11,12 @@ public static class DependencyInjection
 {
     /// <summary>注册智能体数据库上下文和同一作用域内的仓储实现。</summary>
     /// <param name="services">宿主的服务注册集合。</param>
-    /// <param name="configuration">包含平台默认值和模块覆盖项的配置源。</param>
-    /// <param name="providers">宿主为此模块显式注册的数据库适配器集合。</param>
+    /// <param name="registration">模块配置与数据库适配器。</param>
     /// <returns>已添加持久化服务的依赖注入集合。</returns>
     public static IServiceCollection AddAgentsPersistence(this IServiceCollection services,
-        IConfiguration configuration, params IDatabaseProvider<AgentsDbContext>[] providers)
+        DatabaseRegistration<AgentsDbContext> registration)
     {
-        services.AddPlatformDbContext(configuration, "Agents", providers);
+        services.AddPlatformDbContext(registration with { Module = "Agents" });
         return services.AddScoped<IAgentRepository, AgentRepository>();
     }
 }

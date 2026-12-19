@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Tools.Application.Contracts/Tools.Application.Contracts.csproj" />
+    <PackageReference Include="ModelContextProtocol.Core" Version="1.0.0" />
+  </ItemGroup>
+</Project>

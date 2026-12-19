@@ -14,4 +14,10 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AgentPlatform\Modules\Tools\Tools.Application\Tools.Application.csproj" />
+    <ProjectReference Include="..\..\src\AgentPlatform\Modules\Tools\Tools.Mcp\Tools.Mcp.csproj" />
+    <ProjectReference Include="..\..\src\AgentPlatform\Modules\Runtime\Runtime.Application\Runtime.Application.csproj" />
+    <ProjectReference Include="..\..\src\AI\AI.ExtensionsAI\AI.ExtensionsAI.csproj" />
+  </ItemGroup>
 </Project>

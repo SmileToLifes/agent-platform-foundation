@@ -1,0 +1,125 @@
+@page "/admin/models/usage"
+@using ModelGateway.Application.Contracts
+@using Microsoft.Extensions.Primitives
+@inject IUsageReports Reports
+@* 管理端按 UTC 选择日期，链接保留当前筛选项，所有数据均通过服务端鉴权。 *@
+@{
+    Layout = null;
+    Response.Headers.CacheControl = "no-store";
+    var query = Request.Query;
+    DateOnly? from = DateOnly.TryParseExact(query["from"], "yyyy-MM-dd", out var start) ? start : null;
+    DateOnly? through = DateOnly.TryParseExact(query["through"], "yyyy-MM-dd", out var end) ? end : null;
+    Guid? model = Guid.TryParse(query["modelId"], out var m) ? m : null;
+    Guid? agent = Guid.TryParse(query["agentId"], out var a) ? a : null;
+    UsageReportResult? report = null;
+    string? error = null;
+    if ((!StringValues.IsNullOrEmpty(query["from"]) && from == null) ||
+        (!StringValues.IsNullOrEmpty(query["through"]) && through == null) ||
+        (query.ContainsKey("modelId") && model == null) || (query.ContainsKey("agentId") && agent == null))
+    {
+        error = "筛选条件无效，请重置后重试。";
+        Response.StatusCode = 400;
+    }
+    else
+    {
+        try
+        {
+            report = await Reports.QueryAsync(new UsageReportRequest { From = from, Through = through, ModelId = model, AgentId = agent }, HttpContext.RequestAborted);
+            if (report == null)
+            {
+                Response.StatusCode = 403;
+                error = "需要登录并获得当前工作空间的模型用量查看权限。";
+            }
+        }
+        catch (ArgumentOutOfRangeException ex) when (ex.ParamName == nameof(UsageReportRequest.Through))
+        {
+            Response.StatusCode = 400;
+            error = "请选择有效的日期范围，最多 366 天。";
+        }
+    }
+}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模型用量 · 大模型配置中心</title>
+<style>
+/* 数字右对齐，窄屏允许独立横向滚动，长节点路径自动换行。 */
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#172d40;font:15px/1.6 system-ui,sans-serif}
+main{width:min(1180px,94%);margin:3rem auto}h1{margin:4px 0 20px;font-size:30px}h2{font-size:18px;margin:24px 0 10px}
+small,p{color:#52687b}a{color:#006963;text-underline-offset:3px}form,.metrics{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+progress{width:86px;height:7px;display:block;margin:5px 0 0 auto;accent-color:#087c73}td:first-child small{font-size:12px}
+section,.metrics,form{background:white;border:1px solid #dbe3ea;border-radius:12px;overflow:auto}form,.metrics{padding:18px}
+.metrics{margin-top:18px;border-top:3px solid #087c73}.metrics div{flex:1;min-width:125px}strong{display:block;font-size:24px}
+button,input{font:inherit;border:1px solid #bccbd4;border-radius:6px;padding:5px 10px;color:inherit}button{background:#096b64;color:white;cursor:pointer}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}th,td{padding:12px 16px;white-space:nowrap;border-bottom:1px solid #edf1f5}
+th{background:#eaf0f5;color:#3a5166}th:first-child,td:first-child{text-align:left;white-space:normal;min-width:235px;overflow-wrap:anywhere}td small{display:block}
+</style>
+</head>
+<body><main>
+<small>大模型配置中心 / 工作空间</small><h1>模型用量</h1>
+@if (report is null)
+{
+    <p role="alert">@error</p><a href="?">重置筛选</a>
+}
+else
+{
+    var dates = $"?from={report.From:yyyy-MM-dd}&through={report.Through:yyyy-MM-dd}";
+    var modelFilter = model.HasValue ? $"&modelId={model}" : "";
+    var agentFilter = agent.HasValue ? $"&agentId={agent}" : "";
+    var totals = report.Summary;
+    var owners = report.Agents.ToDictionary(row => row.Id, row => row.Name);
+    <form method="get">
+        <label>开始 <input type="date" name="from" value="@report.From.ToString("yyyy-MM-dd")" required></label>
+        <label>结束 <input type="date" name="through" value="@report.Through.ToString("yyyy-MM-dd")" required></label>
+        @if (model.HasValue) { <input type="hidden" name="modelId" value="@(model)"> }
+        @if (agent.HasValue) { <input type="hidden" name="agentId" value="@agent"> }
+        <button>查询</button><a href="?">近 30 天</a>
+        @if (model.HasValue) { <a href="@(dates + agentFilter)">移除模型筛选 · @(report.Models.FirstOrDefault()?.Name ?? model.ToString())</a> }
+        @if (agent.HasValue) { <a href="@(dates + modelFilter)">移除智能体筛选 · @(report.Agents.FirstOrDefault()?.Name ?? agent.ToString())</a> }
+    </form>
+    <div class="metrics">
+        @foreach (var metric in new (string Label, long? Value)[] {
+            ("总 Token", totals.Total), ("输入 Token", totals.Input), ("输出 Token", totals.Output),
+            ("调用次数", totals.Calls), ("失败 / 取消", totals.Failures), ("总量缺失", totals.Missing) })
+        {
+            <div><small>@metric.Label</small><strong>@(metric.Value?.ToString("N0") ?? "—")</strong></div>
+        }
+    </div>
+    <p>按 UTC 调用开始时间统计，包含首尾日期。各列只累加已知值，— 表示未上报。点击模型或智能体名称可交叉筛选。</p>
+    @if (totals.Calls == 0) { <p>当前范围没有调用记录。</p> }
+    @foreach (var group in new[] { ("模型", report.Models), ("智能体", report.Agents), ("大模型节点", report.Nodes) })
+    {
+        if (group.Item2.Length == 0) continue;
+        <h2>@group.Item1</h2>
+        <section><table aria-label="@group.Item1">
+        <thead><tr><th>名称与标识</th><th>调用</th><th>输入 Token</th><th>输出 Token</th><th>总 Token</th><th>失败 / 取消</th><th>总量缺失</th></tr></thead>
+        <tbody>
+        @foreach (var row in group.Item2)
+        {
+            <tr><td>
+            @if (row.AgentId is Guid owner)
+            {
+                <b>@row.Name</b><small><a href="@(dates + modelFilter + "&agentId=" + owner)">@owners[owner.ToString()]</a> · @row.Id</small>
+                <small>版本 @row.VersionId</small>
+            }
+            else
+            {
+                var link = group.Item1 == "模型" ? dates + agentFilter + "&modelId=" : dates + modelFilter + "&agentId=";
+                <a href="@(link + row.Id)">@row.Name</a><small>@row.Id</small>
+            }
+            </td><td>@row.Usage.Calls</td><td>@(row.Usage.Input?.ToString("N0") ?? "—")</td>
+            <td>@(row.Usage.Output?.ToString("N0") ?? "—")</td><td><b>@(row.Usage.Total?.ToString("N0") ?? "—")</b>
+                @if (totals.Total > 0 && row.Usage.Total.HasValue)
+                {
+                    <progress aria-label="占筛选范围内已知总量的比例" max="@totals.Total" value="@row.Usage.Total"></progress>
+                }
+            </td>
+            <td>@row.Usage.Failures</td><td>@row.Usage.Missing</td></tr>
+        }
+        </tbody></table></section>
+    }
+}
+</main></body>
+</html>

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Dictionaries.Domain/Dictionaries.Domain.csproj" />
+    <ProjectReference Include="../../../../Database/Database.EntityFrameworkCore/Database.EntityFrameworkCore.csproj" />
+  </ItemGroup>
+</Project>

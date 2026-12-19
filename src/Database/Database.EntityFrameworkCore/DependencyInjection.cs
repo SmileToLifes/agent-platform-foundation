@@ -11,16 +11,16 @@ public static class DependencyInjection
     /// <summary>按模块配置选定唯一的数据库提供程序，并固定本次启动使用的连接。</summary>
     /// <typeparam name="TContext">独占本模块数据模型和迁移历史的上下文类型。</typeparam>
     /// <param name="services">宿主的服务注册集合。</param>
-    /// <param name="configuration">包含平台默认值和模块覆盖项的配置源。</param>
-    /// <param name="module">用于查找模块级配置的业务模块名。</param>
-    /// <param name="providers">宿主为此模块显式注册的数据库适配器集合。</param>
+    /// <param name="registration">模块配置与数据库适配器。</param>
     /// <returns>已注册提供程序及上下文的服务集合。</returns>
     /// <exception cref="InvalidOperationException">配置无效或无法唯一选定提供程序。</exception>
     public static IServiceCollection AddPlatformDbContext<TContext>(
-        this IServiceCollection services, IConfiguration configuration, string module,
-        params IDatabaseProvider<TContext>[] providers) where TContext : DbContext
+        this IServiceCollection services, DatabaseRegistration<TContext> registration) where TContext : DbContext
     {
-        var settings = DatabaseOptions.Resolve(configuration, module);
+        var module = registration.Module ?? throw new InvalidOperationException("未指定数据库模块名。");
+        var providers = registration.Providers;
+        var configuration = registration.Configuration;
+        var settings = DatabaseOptions.Resolve(new DatabaseSettingsRequest { Configuration = configuration, Module = module });
         var provider = providers.SingleOrDefault(p =>
             string.Equals(p.Name, settings.Provider, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException(
@@ -31,6 +31,11 @@ public static class DependencyInjection
         var connection = configuration.GetConnectionString(settings.ConnectionStringName);
         services.AddSingleton(provider);
         return services.AddDbContext<TContext>(options =>
-            provider.Configure(options, connection, settings.CommandTimeout));
+            provider.Configure(new DatabaseConnectionOptions
+            {
+                Builder = options,
+                ConnectionString = connection,
+                CommandTimeout = settings.CommandTimeout
+            }));
     }
 }

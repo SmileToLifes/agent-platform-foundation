@@ -14,11 +14,16 @@ public static class AgentEndpoints
     public static void MapAgentEndpoints(this IEndpointRouteBuilder routes)
     {
         // 只返回当前工作空间内本人拥有的智能体。身份或权限不完整时返回空列表。
-        routes.MapGet("/agents", async (IAgentAppService agents, HttpContext context, CancellationToken ct) =>
+        routes.MapGet("/agents", async (IAgentAppService agents, HttpContext context, CancellationToken cancellationToken) =>
         {
-            var data = await agents.ListAsync(ct);
-            return Results.Ok(ApiResponse<IReadOnlyList<AgentDto>>.Success(
-                data, RequestIdMiddleware.GetRequestId(context)));
+            var data = await agents.ListAsync(cancellationToken);
+            return Results.Ok(new ApiResponse<IReadOnlyList<AgentDto>>
+            {
+                Code = 0,
+                Message = "success",
+                Data = data,
+                RequestId = RequestIdMiddleware.GetRequestId(context)
+            });
         }).WithName("ListAgents");
     }
 }

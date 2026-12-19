@@ -3,9 +3,18 @@ using Microsoft.AspNetCore.Http;
 namespace BuildingBlocks.AspNetCore.Api;
 
 /// <summary>沿用请求方的非空跟踪标识，缺失时使用宿主跟踪标识。</summary>
-/// <param name="next">后续请求处理委托。</param>
-public sealed class RequestIdMiddleware(RequestDelegate next)
+public sealed class RequestIdMiddleware
 {
+    /// <summary>后续请求处理委托。</summary>
+    private readonly RequestDelegate _next;
+
+    /// <summary>初始化RequestIdMiddleware。</summary>
+    /// <param name="next">后续请求处理委托。</param>
+    public RequestIdMiddleware(RequestDelegate next)
+    {
+        _next = next;
+    }
+
     /// <summary>传递请求跟踪标识的 HTTP 请求头名称。</summary>
     public const string HeaderName = "X-Request-Id";
 
@@ -21,7 +30,7 @@ public sealed class RequestIdMiddleware(RequestDelegate next)
 
         context.Items[HeaderName] = requestId;
         context.Response.Headers[HeaderName] = requestId;
-        await next(context);
+        await _next(context);
     }
 
     /// <summary>读取中间件保存的请求标识。</summary>

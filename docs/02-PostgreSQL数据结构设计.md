@@ -15,6 +15,8 @@
 
 Agents 使用 [PostgreSQL 迁移包](../src/Migrations/PostgreSql/Agents.Migrations.PostgreSql/Migrations)，沿用 `agent."__EFMigrationsHistory"` 和 `20261216142245_InitialAgents`。仅移动程序集无需重建表。已执行旧 SQL 但没有 EF 历史记录的库，须先比对实际结构并准备增量基线。其他数据库使用各自的迁移历史，禁止复制 PostgreSQL 历史行来跳过建表。
 
+当前已落地的两个模块可通过 [V1 初始化脚本](../.cursor/sql/v1/README.md) 部署。
+
 按[实施方案](01-技术选型与实施方案.md)分阶段建库。P0 只需 `agent_platform`，接入向量服务时增加 `vector_service`，课程平台恢复建设后再启用 `course_platform`。三库可共用 PostgreSQL 18 集群，各自使用独立账号。下表为目标布局。
 
 | 数据库 | 登录角色 | 业务内容 | 扩展 |
@@ -81,9 +83,48 @@ deleted_at   timestamptz null
 - 唯一约束通常包含隔离键，例如 `unique(workspace_id, code)`。
 - 服务层强制对象级鉴权；可对高风险表增加 PostgreSQL RLS 作为纵深防御，但不能让 RLS 成为唯一授权实现。
 
+### 2.3 动态业务字典
+
+智能体平台已提供独立 EF 迁移和[管理接口](../src/README.md#动态业务字典与部署)，另有模块专用 outbox 表。V1 安装包保持原样，课程平台按需实施。业务字典管理可配置选项，与记录数据库字段说明的 `.cursor/sql/结构介绍.md` 分开维护。两平台按需分别部署 Dictionaries 模块及 `dictionaries` Schema。下文以智能体平台为例，课程平台将所有 `workspace_id` 替换为 `org_id`，每张表只有一个非空隔离键。首版按租户初始化，不使用空租户表示全局数据。
+
+两表均含 §2.1 的主键、审计时间、操作人及版本字段。禁用代替删除，省略 `deleted_at`。下列字段除注明可空外均为 NOT NULL。
+
+| 表 | 字段 | PostgreSQL 类型及默认值 | 业务含义 |
+|---|---|---|---|
+| 两表共有 | workspace_id | uuid | 从认证上下文取得的工作空间 |
+| 两表共有 | code | varchar(64) | 定义表为字典编码，项表为选项编码，创建后不可修改 |
+| 两表共有 | name | varchar(128) | 可改的显示名称，去除首尾空白后非空 |
+| 两表共有 | description | varchar(512)，可空 | 定义的用途或选项的业务含义 |
+| 两表共有 | is_enabled | boolean DEFAULT true | 启用标记，父级关闭时所有项均不可新选 |
+| dictionary_item | dictionary_id | uuid | 所属字典定义，创建后不能换父级 |
+| dictionary_item | sort_order | integer DEFAULT 0 | 非负，越小越靠前，同值按 code 升序 |
+
+**约束与读取**
+
+- `dictionaries.dictionary_definition` 唯一键为 `(workspace_id, code)`，另建 `UNIQUE (workspace_id, id)` 供复合外键引用。
+- `dictionaries.dictionary_item` 唯一键为 `(workspace_id, dictionary_id, code)`，复合外键 `(workspace_id, dictionary_id)` 引用定义表 `(workspace_id, id)`，删除受限。选项查询索引为 `(workspace_id, dictionary_id, is_enabled, sort_order, code)`。
+- 两级 code 均匹配 `^[a-z][a-z0-9_]{0,63}$`。数据库与应用同时校验格式、名称和排序。停用仍占用编码。语义变更需新建项并停用旧项，禁止复用原码。定义停用不批量覆盖子项开关，重新启用后只恢复原本启用的项。
+- 业务字段约定所属字典，数据列保存项 code，例为 `category_code` 对应 `tool_category`。多选按业务模型保存多条关联或不可变快照中的编码列表。跨模块不建外键，按租户和字典批量调用契约，禁止逐行查表。
+
+**示例与生命周期**
+
+字典定义 `tool_category` 的名称为“工具分类”，含义为“按用途筛选可发现的工具”。以下两项归属同一个定义。
+
+| name | sort_order | code | description |
+|---|---:|---|---|
+| 学习进度 | 10 | learning_progress | 查询学习完成情况 |
+| 教学 | 20 | teaching | 辅助教学活动 |
+
+1. 读取选项仅返回父子均启用的项。新建、改选和新发布由服务端校验全部编码，越权、未知、停用或校验服务不可用时拒绝写入。无关字段更新可保留旧值。校验按请求时点生效，跨模块不共享写事务。
+2. 历史读取允许解析停用项并标注停用。需准确还原当时名称的发布记录在所属业务快照中保存 code 和当时名称。未解析到名称时显示原码并告警。停用分类只限制新选择，紧急阻断工具使用实时权限和撤销机制。
+3. 管理接口区分读取和维护权限。更新检查 row_version，冲突返回 409。变更记录操作人、时间及变更前后值，事务内写本模块 Outbox。首版直接读取，未来缓存必须按平台、租户、字典编码隔离并支持失效，写入校验读取权威数据。
+4. 迁移前逐租户清点原名称和编码，人工核对重名、孤立值和歧义。先初始化定义与项，再同步切换登记数据和新策略。旧发布快照保持原样，按版本保留只读映射，禁止用当前显示名推断旧权限。验证新旧候选集一致后切换，回退时恢复旧读取路径并保留映射。
+
 ## 3. 智能体平台表
 
-以下为目标结构。[历史 SQL](../.cursor/sql/10-agent-platform.sql) 仍含跨模块外键、旧模型表和可空幂等字段。迁移前逐表核对归属，检查空键、重复键和孤立引用，异常数据单独处理并留存核对结果。跨模块关系仅表示逻辑引用，模块内保留外键。各模块独立迁移，参照 `runtime.outbox` 在各自 Schema 内建发件表，禁止共用 Runtime 的写事务。
+当前 EF 结构和历史基线的逐字段说明见[数据库结构介绍](../.cursor/sql/结构介绍.md)。
+
+以下为目标结构。[历史 SQL](../.cursor/sql/20261219144507-10-agent-platform.sql) 仍含跨模块外键、旧模型表和可空幂等字段。迁移前逐表核对归属，检查空键、重复键和孤立引用，异常数据单独处理并留存核对结果。跨模块关系仅表示逻辑引用，模块内保留外键。各模块独立迁移，参照 `runtime.outbox` 在各自 Schema 内建发件表，禁止共用 Runtime 的写事务。
 
 ### 3.1 IAM 与工作空间
 
@@ -108,7 +149,7 @@ deleted_at   timestamptz null
 | `agent.agent_draft` | `agent_id, config_json, input_schema, output_schema, row_version` | `agent_id` 主键，一份当前草稿 |
 | `agent.agent_version` | `agent_id, version_no, config_json, input_schema, output_schema, content_hash` | `(agent_id,version_no)` 唯一；生成后不可更新 |
 | `agent.agent_dependency` | `agent_version_id, resource_type, resource_id, resource_version_id` | 防止删除仍被版本引用的资源 |
-| `model_gateway.model_call` | `workspace_id, execution_id, call_id, model_id, model_revision_id, status, result_ref, input_tokens, output_tokens, elapsed_ms, error_code` | `(workspace_id,call_id)` 唯一，`execution_id` 逻辑引用，重复请求复用已确认结果 |
+| `model_gateway.model_call` | `workspace_id, call_id, execution_id, agent_id, agent_name, agent_version_id, node_id, node_name, model_id, model_name, model_revision_id, started_at, success, input_tokens, output_tokens, total_tokens` | 主键 `(workspace_id,call_id)` 防止重复上报。按工作空间和 UTC 开始时间建立索引，另建带模型 ID 或智能体 ID 的时间索引。名称为调用时快照，Token 可空。执行结果复用由运行时负责 |
 
 `agent_version.config_json` 保存提示词、模型参数和上下文策略，但知识库、工具、子工作流等依赖同时写入 `agent_dependency`，便于引用检查、权限校验和影响分析。
 
@@ -231,10 +272,30 @@ Vector Service 自有数据库建议包含：
 | 表 | 核心字段 | 关键约束/索引 |
 |---|---|---|
 | `integration.endpoint` | `workspace_id, code, base_url, allowed_methods, network_policy_id, secret_ref, status` | `(workspace_id,code)` 唯一 |
-| `integration.tool` | `workspace_id, code, name, tool_type, endpoint_id, input_schema, output_schema, config_json, status` | `(workspace_id,code)` 唯一 |
+| `integration.tool` | `workspace_id, code, name, tool_type, active_revision_id, status` | 工作空间内模型别名唯一，活动指针只允许指向本工具审核通过的修订 |
+| `integration.tool_revision` | `workspace_id, tool_id, revision, category_code, description, keywords_json, risk, server_revision_id, remote_name, input_schema, output_schema, content_hash` | `(tool_id,revision)` 唯一，category_code 保存 tool_category 项编码。内容不可变，变更分类、说明或目标需新建修订并重新审核 |
+| `integration.tool_review` | `workspace_id, revision_id, decision, reviewer_id, decided_at, reason_code` | 追加审核、停用、撤销事实，按修订及时间索引 |
+| `integration.tool_grant` | `workspace_id, subject_type, subject_id, revision_id, scope_json, expires_at, revoked_at` | 按工作空间、主体及修订复核有效期和资源范围，默认拒绝 |
 | `integration.openapi_document` | `workspace_id, name, source_object_key, parsed_json, content_hash, status` | 按 hash 检测重复版本 |
-| `integration.mcp_server` | `workspace_id, code, endpoint, transport, protocol_version, secret_ref, status` | `(workspace_id,code)` 唯一 |
+| `integration.mcp_server` | `workspace_id, code, active_revision_id, status` | `(workspace_id,code)` 唯一，受控内部服务 |
+| `integration.mcp_server_revision` | `workspace_id, server_id, revision, endpoint_id, transport, protocol_version, secret_ref, catalog_hash` | `(server_id,revision)` 唯一，保存受控端点引用与凭据引用，目标变更重新审核 |
 | `integration.network_policy` | `workspace_id, name, allowed_hosts, allowed_cidrs, deny_private_network` | 策略变更审计 |
+
+#### 3.6.1 版本策略与执行轨迹（目标设计）
+
+本节是[实施方案 4.7](01-技术选型与实施方案.md)的持久化设计。当前只读样板使用内存候选和调用轨迹，以下表尚未生成迁移。各模块独立建表，跨模块标识不建外键。
+
+| 归属表 | 主要字段 | 约束和恢复用途 |
+|---|---|---|
+| `agent.agent_tool_policy` | `workspace_id, agent_version_id, mode, allowed_categories_json, candidate_limit, max_calls, timeout_seconds, policy_hash` | 每版本至多一条，缺失时禁用工具。模式为 Manual、Automatic、Hybrid。allowed_categories_json 冻结 tool_category 项编码列表。候选上限 1～32，调用预算 0～8，纳入版本摘要 |
+| `agent.agent_dependency` | 固定项记录 `resource_type=tool`、工具 ID、修订 ID 和别名 | 同版本同别名唯一，冻结时检查修订和工作空间。动态分类不展开为永久授权 |
+| `runtime.tool_candidate` | `workspace_id, execution_id, alias, revision_id, schema_hash, rank, origin, policy_hash` | `(execution_id,alias)` 唯一。按执行与排名重建候选，origin 区分固定或检索 |
+| `runtime.tool_invocation` | `workspace_id, execution_id, round_no, call_id, alias, revision_id, status, error_code, started_at, finished_at, result_ref, trace_id` | `(execution_id,round_no)` 和有效的 `(execution_id,call_id)` 唯一。由平台生成派发记录主键，模型调用 ID 仅用于关联 |
+
+1. Agents 在冻结版本的本地事务写入策略和固定依赖。Tools 独立管理目录、审核和授权。动态发现只选当前有效修订，固定项不可静默跟随最新版本。
+2. Runtime 首次调用模型前保存候选及“发现完成”状态，包括空候选。恢复时按原快照校验修订可用性和最新授权，禁止重新搜索替换。新执行才可发现新工具。
+3. 派发前本地记录调用意图并扣减预算，事务提交后再访问 MCP。拒绝、超时、取消和失败均记录原因码。调用结果与后续调度状态同事务落库，无法确定外部结果时按第 3.4 节核对。
+4. 审计仅保留必要标识和摘要。受限结果独立授权、限期保存，普通日志禁止记录原始参数、提示词、工具返回正文或凭据。外部应用的调用授权不能代替内部工具的资源授权。
 
 ### 3.7 发布、开放应用与调用
 

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Dictionaries.Application.Contracts/Dictionaries.Application.Contracts.csproj" />
+    <ProjectReference Include="../Dictionaries.Domain/Dictionaries.Domain.csproj" />
+
+  </ItemGroup>
+</Project>

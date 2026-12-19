@@ -6,11 +6,20 @@ using Microsoft.EntityFrameworkCore;
 namespace Agents.EntityFrameworkCore;
 
 /// <summary>管理智能体模块的实体集，先应用通用映射，再应用数据库专属映射。</summary>
-/// <param name="options">宿主为智能体上下文准备的数据库选项。</param>
-/// <param name="provider">宿主为本模块选择的数据库适配器。</param>
-public sealed class AgentsDbContext(DbContextOptions<AgentsDbContext> options,
-    IDatabaseProvider<AgentsDbContext> provider) : DbContext(options)
+public sealed class AgentsDbContext : DbContext
 {
+    /// <summary>宿主为本模块选择的数据库适配器。</summary>
+    private readonly IDatabaseProvider<AgentsDbContext> _provider;
+
+    /// <summary>初始化AgentsDbContext。</summary>
+    /// <param name="options">宿主为智能体上下文准备的数据库选项。</param>
+    /// <param name="provider">宿主为本模块选择的数据库适配器。</param>
+    public AgentsDbContext(DbContextOptions<AgentsDbContext> options,
+    IDatabaseProvider<AgentsDbContext> provider) : base(options)
+    {
+        _provider = provider;
+    }
+
     /// <summary>本模块管理的智能体主记录集合。</summary>
     internal DbSet<Agent> Agents => Set<Agent>();
 
@@ -19,6 +28,6 @@ public sealed class AgentsDbContext(DbContextOptions<AgentsDbContext> options,
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfiguration(new AgentConfiguration());
-        provider.ConfigureModel(modelBuilder);
+        _provider.ConfigureModel(modelBuilder);
     }
 }

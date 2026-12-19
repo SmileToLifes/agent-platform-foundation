@@ -2,12 +2,22 @@
 description: PostgreSQL schema, migration, and query rules
 globs:
   - "**/*.sql"
+  - ".cursor/sql/**"
+  - "src/**/*DbContext.cs"
+  - "docs/02-*.md"
   - "src/**/*Migration*.cs"
   - "src/Database/**/*.cs"
   - "src/**/Configurations/**/*.cs"
   - "src/**/Migrations/**/*.cs"
 alwaysApply: false
 ---
+
+# SQL 脚本和结构文档
+
+- 所有 SQL 文件（含导出、增量、回填、验证和回退脚本）统一为 `yyyyMMddHHmmss-NN-english-purpose.sql`。采用 UTC 24 小时制，NN 为两位执行序号，同批次共用时间戳。禁止覆盖已发布脚本，修正需新建增量。
+- 每份脚本第一行用中文说明用途，头部写明目标库、前置条件、影响范围、验证方法和回退办法。每张表前写中文业务含义，每列行尾写中文含义，关键约束、索引和数据变更说明意图。EF 导出脚本也要补齐说明后再交付。
+- 每次新增、修改、删除 SQL、EF 映射、迁移、快照或表字段含义，必须同次核对并更新 `.cursor/sql/结构介绍.md`。按来源、数据库、Schema、表名及表含义分组，逐列列出字段名称、类型、长度或精度、业务含义、注释。注明空值、默认值、主外键、单位和时区等适用信息。区分历史基线和正式结构。
+- 按 `.cursor/sql/README.md` 重建字典并运行 `python .cursor/sql/generate_dictionary.py --check`，人工复核增量 DDL、约束及脚本链接。文档缺项或检查失败时先修正再交付。
 
 # PostgreSQL Rules
 

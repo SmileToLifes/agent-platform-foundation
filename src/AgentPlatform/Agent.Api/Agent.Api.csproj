@@ -12,4 +12,18 @@
     <ProjectReference Include="..\Modules\Agents\Agents.EntityFrameworkCore\Agents.EntityFrameworkCore.csproj" />
     <ProjectReference Include="..\Modules\Agents\Agents.HttpApi\Agents.HttpApi.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Modules\ModelGateway\ModelGateway.Application.Contracts\ModelGateway.Application.Contracts.csproj" />
+    <ProjectReference Include="..\Modules\ModelGateway\ModelGateway.Application\ModelGateway.Application.csproj" />
+    <ProjectReference Include="..\Modules\ModelGateway\ModelGateway.EntityFrameworkCore\ModelGateway.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\Modules\ModelGateway\ModelGateway.HttpApi\ModelGateway.HttpApi.csproj" />
+    <ProjectReference Include="..\..\Migrations\PostgreSql\ModelGateway.Migrations.PostgreSql\ModelGateway.Migrations.PostgreSql.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Modules\Dictionaries\Dictionaries.Application.Contracts\Dictionaries.Application.Contracts.csproj" />
+    <ProjectReference Include="..\Modules\Dictionaries\Dictionaries.Application\Dictionaries.Application.csproj" />
+    <ProjectReference Include="..\Modules\Dictionaries\Dictionaries.EntityFrameworkCore\Dictionaries.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\Modules\Dictionaries\Dictionaries.HttpApi\Dictionaries.HttpApi.csproj" />
+    <ProjectReference Include="..\..\Migrations\PostgreSql\Dictionaries.Migrations.PostgreSql\Dictionaries.Migrations.PostgreSql.csproj" />
+  </ItemGroup>
 </Project>

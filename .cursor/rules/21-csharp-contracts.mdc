@@ -1,0 +1,14 @@
+---
+description: 全仓库手写 C# 类型、业务参数和命名强制约束
+globs:
+  - "**/*.cs"
+alwaysApply: false
+---
+
+# C# 契约
+
+- 必须按 `docs/03-项目级强制规范.md` 审查新增及变更的类型和签名。覆盖接口、实现、构造、私有方法、测试和调用点。
+- 禁止位置 record、主构造函数和逐字段构造传参。数据对象默认 sealed class，显式属性、必填 required、初始化用 init 和具名属性。小型值对象允许显式属性的 readonly struct 或 readonly record struct。
+- 每个业务方法零或一个业务对象，单个基础值也封装。不得用元组、object、字典、params 或 ref/out 绕过。异步取消令牌独立置末，命名 cancellationToken。
+- 例如 `Task<ModelDecisionResult> DecideAsync(ModelDecisionRequest request, CancellationToken cancellationToken)`。内部结果 Result，对外响应 Response，传输明细 Dto，执行上下文 Context，配置 Options。接口用 I 前缀，异步方法用 Async 后缀。
+- 每个公开类型独立同名文件，按职责放入所属模块。按 05-comments 编写中文 XML 注释。依赖注入用普通构造函数逐项注入，框架签名及生成文件例外范围见规范。
