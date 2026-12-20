@@ -21,6 +21,7 @@ alwaysApply: false
 - 模块的 DbContext、通用 Configurations、仓储和持久化注册放在 EntityFrameworkCore。使用 AddPlatformDbContext 解析模块配置，厂商映射和迁移放在 `src/Migrations/<Provider>/<Module>.Migrations.<Provider>`。Application 负责定义事务边界，仓储不得自行提交导致业务数据与 Outbox 分开落库。
 - 用架构测试检查程序集依赖、跨模块引用和端点越层访问。
 - 使用依赖注入和 Options 模式；配置启动时校验，密钥通过 secret reference 注入。
+- 执行 AP023–031。配置类放在 Options 并使用 Options 后缀，技术选项集中到 Constants。BindConfiguration 链同时验证并调用 ValidateOnStart。每个配置键写中文注释，说明默认值、选项和重启要求，同步 docs/04-配置说明.md，运行 python eng/check_configuration.py。
 - EF Core 用于聚合写入和常规查询；热点只读路径可使用 Dapper，但不得绕过隔离和鉴权条件。
 - 所有外部调用设置连接、响应和总超时；重试仅用于明确可重试且幂等的操作。
 - 日志使用结构化字段，至少包含 `traceId`、`workspaceId/orgId`、`executionId`（适用时），不记录向量、密钥和完整敏感正文。

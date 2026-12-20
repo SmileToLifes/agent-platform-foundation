@@ -46,11 +46,22 @@ public static class BadRoutes
     public static void Register(IEndpointRouteBuilder routes) => routes.MapPost("/bad", () => "bad");
 }
 """, encoding="utf-8")
+    # 配置类型放错目录、缺少后缀及启动校验。
+    (root / "BadOptions.cs").write_text("""
+using Microsoft.Extensions.DependencyInjection;
+public class BadOptions { }
+public class BadSettings { }
+public static class Misconfigured
+{
+    public static void Register(IServiceCollection services) =>
+        services.AddOptions<BadSettings>().BindConfiguration("Probe");
+}
+""", encoding="utf-8")
     result = subprocess.run(["dotnet", "build", "-c", "Release"], cwd=root, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
-    expected = {f"AP{i:03}" for i in range(1, 23)}
+    expected = {f"AP{i:03}" for i in range(1, 25)} | {"AP028"}
     missing = expected - set(re.findall(r"error (AP[0-9]{3})", result.stdout))
     if not result.returncode or missing:
         print(result.stdout)
         raise SystemExit(f"缺少诊断 {sorted(missing)}")
-    print("AP001 至 AP022 违规样例均被拒绝。")
+    print("AP001 至 AP024 和 AP028 违规样例均被拒绝。")

@@ -1,3 +1,5 @@
+using BuildingBlocks.AspNetCore.Options;
+using Microsoft.Extensions.Options;
 using System.Net;
 using System.Net.Http.Json;
 using Architecture.Tests.Controllers;
@@ -28,7 +30,7 @@ public sealed partial class AgentsTests
         await using var factory = CreateHost(new HostOptions { Connection = "" });
         await using var host = factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Api:HttpMethodMode", mode);
+            builder.UseSetting(ApiOptions.MethodModeKey, mode);
             builder.ConfigureServices(services =>
                 services.AddControllers().AddApplicationPart(typeof(MethodProbeController).Assembly));
         });
@@ -64,9 +66,9 @@ public sealed partial class AgentsTests
     public void InvalidHttpMethodModeStopsStartup()
     {
         using var factory = CreateHost(new HostOptions { Connection = "" });
-        using var host = factory.WithWebHostBuilder(b => b.UseSetting("Api:HttpMethodMode", "invalid"));
-        var error = Assert.Throws<InvalidOperationException>(() => host.CreateClient());
-        Assert.Contains("Api:HttpMethodMode", error.Message);
+        using var host = factory.WithWebHostBuilder(b => b.UseSetting(ApiOptions.MethodModeKey, "invalid"));
+        var error = Assert.Throws<OptionsValidationException>(() => host.CreateClient());
+        Assert.Contains(ApiOptions.MethodModeKey, error.Message);
     }
 
     /// <summary>受限模式使用原路径和原请求体写入，校验固定路径与编码重名时的行为。</summary>
@@ -83,7 +85,7 @@ public sealed partial class AgentsTests
         await using var factory = CreateHost(new HostOptions { Connection = connection });
         await using var host = factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Api:HttpMethodMode", "GetPostOnly");
+            builder.UseSetting(ApiOptions.MethodModeKey, "GetPostOnly");
             builder.UseSetting("Database:Modules:Dictionaries:ConnectionStringName", "AgentsTest");
             builder.ConfigureServices(s => s.AddSingleton<IDictionaryAccess>(identity));
         });

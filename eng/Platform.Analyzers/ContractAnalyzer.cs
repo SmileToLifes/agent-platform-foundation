@@ -10,6 +10,11 @@ namespace Platform.Analyzers;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ContractAnalyzer : DiagnosticAnalyzer
 {
+    /// <summary>需编译器检查的配置规则，其他编号由配置文件检查器负责。</summary>
+    private static readonly DiagnosticDescriptor StartupValidation = new("AP028",
+        "校验启动选项", "BindConfiguration 链必须声明校验规则并调用 ValidateOnStart", "Configuration",
+        DiagnosticSeverity.Error, true);
+
     /// <summary>编号与项目级强制规范保持一致。</summary>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         new[]
@@ -23,9 +28,10 @@ public sealed class ContractAnalyzer : DiagnosticAnalyzer
             "控制器必须位于 Controllers 目录", "控制器必须继承 ApiControllerBase",
             "控制器名称必须以 Controller 结尾", "控制器禁止直接依赖仓储或 DbContext",
             "控制器禁止直接依赖领域服务或应用服务实现", "控制器操作须显式声明 HTTP 方法及路由",
-            "业务接口须使用控制器，禁止直接映射业务路由", "控制器参数须显式声明绑定来源"
+            "业务接口须使用控制器，禁止直接映射业务路由", "控制器参数须显式声明绑定来源",
+            "配置类型必须使用 Options 后缀", "配置类型必须放在 Options 目录"
         }.Select((message, index) => new DiagnosticDescriptor($"AP{index + 1:000}",
-            message, message, "Contracts", DiagnosticSeverity.Error, true)).ToImmutableArray();
+            message, message, "Contracts", DiagnosticSeverity.Error, true)).Append(StartupValidation).ToImmutableArray();
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -38,8 +44,33 @@ public sealed class ContractAnalyzer : DiagnosticAnalyzer
         context.RegisterSyntaxNodeAction(CheckMethod, SyntaxKind.MethodDeclaration);
         context.RegisterSyntaxNodeAction(CheckController, SyntaxKind.ClassDeclaration);
         context.RegisterSyntaxNodeAction(CheckRoute, SyntaxKind.InvocationExpression);
+        context.RegisterSyntaxNodeAction(CheckBinding, SyntaxKind.InvocationExpression);
         context.RegisterSyntaxNodeAction(CheckMember, SyntaxKind.MethodDeclaration, SyntaxKind.PropertyDeclaration,
             SyntaxKind.ConstructorDeclaration, SyntaxKind.FieldDeclaration, SyntaxKind.EnumMemberDeclaration);
+    }
+
+    /// <summary>约束直接从配置节绑定的选项，避免等到第一个业务请求才发现无效配置。</summary>
+    /// <param name="context">调用节点。</param>
+    private void CheckBinding(SyntaxNodeAnalysisContext context)
+    {
+        var call = (InvocationExpressionSyntax)context.Node;
+        if (call.Expression is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: "BindConfiguration" } ||
+            context.SemanticModel.GetSymbolInfo(call).Symbol is not IMethodSymbol method ||
+            method.ContainingNamespace.ToDisplayString() != "Microsoft.Extensions.DependencyInjection") return;
+        if (method.ReturnType is INamedTypeSymbol { TypeArguments: [var options] } &&
+            !options.Name.EndsWith("Options", StringComparison.Ordinal))
+            context.ReportDiagnostic(Diagnostic.Create(SupportedDiagnostics[22], call.GetLocation()));
+
+        var validation = false;
+        var onStart = false;
+        while (call.Parent is MemberAccessExpressionSyntax next && next.Parent is InvocationExpressionSyntax invocation)
+        {
+            validation |= next.Name.Identifier.ValueText is "Validate" or "ValidateDataAnnotations";
+            onStart |= next.Name.Identifier.ValueText == "ValidateOnStart";
+            call = invocation;
+        }
+        if (!validation || !onStart)
+            context.ReportDiagnostic(Diagnostic.Create(StartupValidation, call.GetLocation()));
     }
 
     /// <summary>检查成员文档，构造函数仅允许依赖注入和单个业务对象。</summary>
@@ -67,6 +98,14 @@ public sealed class ContractAnalyzer : DiagnosticAnalyzer
         var type = (BaseTypeDeclarationSyntax)context.Node;
         var name = type.Identifier.ValueText;
         void Report(int id) => context.ReportDiagnostic(Diagnostic.Create(SupportedDiagnostics[id - 1], type.Identifier.GetLocation()));
+        if (type is TypeDeclarationSyntax && type.Parent is not TypeDeclarationSyntax &&
+            type.Modifiers.Any(SyntaxKind.PublicKeyword) && type is not InterfaceDeclarationSyntax)
+        {
+            var optionsFolder = Path.GetFileName(Path.GetDirectoryName(type.SyntaxTree.FilePath)) == "Options";
+            var optionsType = name.EndsWith("Options", StringComparison.Ordinal);
+            if (optionsFolder && !optionsType) Report(23);
+            if (optionsType && !optionsFolder) Report(24);
+        }
         if (type is TypeDeclarationSyntax { ParameterList: not null })
             Report(type is RecordDeclarationSyntax ? 1 : 2);
         if (type is InterfaceDeclarationSyntax && (name.Length < 2 || name[0] != 'I' || !char.IsUpper(name[1])))

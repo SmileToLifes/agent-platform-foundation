@@ -1,5 +1,7 @@
 # 后端架构与开发人员指南
 
+[宿主配置与学校部署指南](../docs/04-配置说明.md) · 三个 API 宿主共用启动校验，各实例独立选择请求方法。
+
 第一次接手项目，建议先跑通 **Agent.Api 的智能体列表**。这是当前贯通 HTTP、授权范围、应用服务、领域仓储和 PostgreSQL 的业务用例。只查看启动和匿名响应，无需数据库、模型服务、消息队列或课程平台。
 
 [快速启动](#快速启动) · [架构与分层](#架构与分层) · [请求跟踪](#请求跟踪) · [数据库与迁移](#数据库与迁移) · [日常开发](#日常开发) · [文件索引](#文件索引)
@@ -441,7 +443,7 @@ sequenceDiagram
 | 文件 | 职责与维护提示 |
 |---|---|
 | [Database.Abstractions.csproj](Database/Database.Abstractions/Database.Abstractions.csproj) | 数据库配置抽象库，仅依赖配置接口。 |
-| [DatabaseOptions.cs](Database/Database.Abstractions/DatabaseOptions.cs) | 按字段解析模块配置、平台默认值和兼容默认值，校验非空字段与命令超时。 |
+| [DatabaseOptions.cs](Database/Database.Abstractions/Options/DatabaseOptions.cs) | 按字段解析模块配置、平台默认值和兼容默认值，校验非空字段与命令超时。 |
 
 **`Database/Database.EntityFrameworkCore/`**
 

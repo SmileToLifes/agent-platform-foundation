@@ -31,6 +31,10 @@ jobs:
           python-version: '3.12'
       - name: 检查数据库结构文档
         run: python .cursor/sql/generate_dictionary.py --check
+      - name: 校验配置、注释和配置文档
+        run: |
+          python eng/test_configuration.py
+          python eng/check_configuration.py
       - name: 编译全部项目并执行契约检查
         run: dotnet build src/Backend.sln -c Release -warnaserror
       - name: 验证违规样例会被编译器拒绝

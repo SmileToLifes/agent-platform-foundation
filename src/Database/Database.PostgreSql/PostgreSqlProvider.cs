@@ -1,4 +1,6 @@
-using Database.Abstractions;
+using Database.EntityFrameworkCore.Options;
+using Database.Abstractions.Options;
+using Database.Abstractions.Constants;
 using Database.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,7 +15,7 @@ public abstract class PostgreSqlProvider<TContext> : IDatabaseProvider<TContext>
     protected abstract string Schema { get; }
 
     /// <summary>与配置项 Provider 匹配的驱动名称。</summary>
-    public string Name => "PostgreSql";
+    public string Name => DatabaseProviders.PostgreSql;
 
     /// <summary>校验模块设置是否与当前提供程序的迁移约定一致。</summary>
     /// <param name="settings">当前模块解析完成的数据库选项。</param>

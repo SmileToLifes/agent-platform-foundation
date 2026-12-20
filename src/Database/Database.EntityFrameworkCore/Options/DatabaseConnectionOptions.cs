@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
-namespace Database.EntityFrameworkCore;
+namespace Database.EntityFrameworkCore.Options;
 
 /// <summary>数据库驱动的连接配置，禁止记录连接串。</summary>
 public sealed class DatabaseConnectionOptions

@@ -1,6 +1,7 @@
+using Database.Abstractions.Constants;
 using Microsoft.Extensions.Configuration;
 
-namespace Database.Abstractions;
+namespace Database.Abstractions.Options;
 
 /// <summary>模块启动时解析的数据库配置，仅保留连接名，避免输出连接凭据。</summary>
 public sealed record DatabaseOptions
@@ -36,15 +37,15 @@ public sealed record DatabaseOptions
             return value.Trim();
         }
 
-        if (!int.TryParse(Read("CommandTimeout", "30"), out var timeout) || timeout <= 0)
+        if (!int.TryParse(Read(nameof(CommandTimeout), "30"), out var timeout) || timeout <= 0)
             throw new InvalidOperationException($"Database setting {module}.CommandTimeout must be positive.");
 
         return new DatabaseOptions
         {
-            Provider = Read("Provider", "PostgreSql"),
-            ConnectionStringName = Read("ConnectionStringName", "AgentPlatform"),
+            Provider = Read(nameof(Provider), DatabaseProviders.PostgreSql),
+            ConnectionStringName = Read(nameof(ConnectionStringName), "AgentPlatform"),
             CommandTimeout = timeout,
-            Schema = current["Schema"]?.Trim()
+            Schema = current[nameof(Schema)]?.Trim()
         };
     }
 }

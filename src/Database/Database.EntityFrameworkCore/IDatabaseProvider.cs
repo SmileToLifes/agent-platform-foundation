@@ -1,4 +1,5 @@
-using Database.Abstractions;
+using Database.EntityFrameworkCore.Options;
+using Database.Abstractions.Options;
 using Microsoft.EntityFrameworkCore;
 
 namespace Database.EntityFrameworkCore;

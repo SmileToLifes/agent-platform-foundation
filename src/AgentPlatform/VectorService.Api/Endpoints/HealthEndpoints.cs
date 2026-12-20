@@ -1,3 +1,5 @@
+using BuildingBlocks.AspNetCore.Options;
+using Microsoft.Extensions.Options;
 using BuildingBlocks.AspNetCore.Api;
 using BuildingBlocks.AspNetCore.Diagnostics;
 
@@ -11,14 +13,14 @@ internal static class HealthEndpoints
     public static void MapHealthEndpoints(this IEndpointRouteBuilder app)
     {
         // 存活探针返回服务名、版本与 UTC 时间，不访问业务数据库。
-        app.MapGet("/health/live", (HttpContext context) =>
+        app.MapGet("/health/live", (HttpContext context, IOptions<ServiceOptions> service) =>
             Results.Ok(new ApiResponse<HealthStatus>
             {
                 Code = 0,
                 Message = "success",
                 Data = new HealthStatus
                 {
-                    Service = "vector-service",
+                    Service = service.Value.Name,
                     Status = "live",
                     UtcTime = DateTimeOffset.UtcNow,
                     Version = "0.1.0"
