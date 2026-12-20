@@ -57,8 +57,8 @@ public sealed class ContractAnalyzer : DiagnosticAnalyzer
         if (call.Expression is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: "BindConfiguration" } ||
             context.SemanticModel.GetSymbolInfo(call).Symbol is not IMethodSymbol method ||
             method.ContainingNamespace.ToDisplayString() != "Microsoft.Extensions.DependencyInjection") return;
-        if (method.ReturnType is INamedTypeSymbol { TypeArguments: [var options] } &&
-            !options.Name.EndsWith("Options", StringComparison.Ordinal))
+        if (method.ReturnType is INamedTypeSymbol { TypeArguments.Length: 1 } binding &&
+            !binding.TypeArguments[0].Name.EndsWith("Options", StringComparison.Ordinal))
             context.ReportDiagnostic(Diagnostic.Create(SupportedDiagnostics[22], call.GetLocation()));
 
         var validation = false;
@@ -142,7 +142,7 @@ public sealed class ContractAnalyzer : DiagnosticAnalyzer
         var contract = declaration is InterfaceDeclarationSyntax;
         var symbol = context.SemanticModel.GetDeclaredSymbol(declaration);
         if (symbol is null) return;
-        var expectedNamespace = string.Join(".", path[(start + 2)..^1]);
+        var expectedNamespace = string.Join(".", path, start + 2, path.Length - start - 3);
         void Report(int number, string expected) => context.ReportDiagnostic(Diagnostic.Create(
             SupportedDiagnostics[number - 1], declaration.Identifier.GetLocation(), expected));
         if (symbol.ContainingNamespace.ToDisplayString() != expectedNamespace) Report(13, expectedNamespace);
@@ -260,10 +260,10 @@ public sealed class ContractAnalyzer : DiagnosticAnalyzer
         var asyncResult = method.ReturnType.Name is "Task" or "ValueTask" or "IAsyncEnumerable";
         var token = args.LastOrDefault()?.Type.ToDisplayString() == "System.Threading.CancellationToken";
         if (asyncResult && !method.Name.EndsWith("Async", StringComparison.Ordinal)) Report(12);
-        if ((asyncResult && !token) || (token && args[^1].Name != "cancellationToken") ||
+        if ((asyncResult && !token) || (token && args[args.Length - 1].Name != "cancellationToken") ||
             args.Take(Math.Max(0, args.Length - 1)).Any(a => a.Type.ToDisplayString() == "System.Threading.CancellationToken")) Report(9);
         if (args.Any(a => a.RefKind is RefKind.Ref or RefKind.Out) || method.ReturnType.IsTupleType ||
-            method.ReturnType is INamedTypeSymbol { TypeArguments: [{ IsTupleType: true }] }) Report(8);
+            method.ReturnType is INamedTypeSymbol { TypeArguments.Length: 1 } result && result.TypeArguments[0].IsTupleType) Report(8);
         // 仅控制器公开操作可同时绑定路由、查询和请求体，内部业务方法继续检查单一对象。
         if (method.DeclaredAccessibility == Accessibility.Public && !method.IsStatic &&
             DerivesFrom(owner, "Microsoft.AspNetCore.Mvc.ControllerBase") &&
