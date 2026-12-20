@@ -1,9 +1,11 @@
+using Agents.Application.Contracts.Access;
+using Agents.Application.Contracts.Dtos;
+using Agents.Application.Contracts.Scopes;
+using Agents.EntityFrameworkCore;
 using System.Net;
 using System.Net.Http.Json;
 using System.Xml.Linq;
 using BuildingBlocks.AspNetCore.Api;
-using Agents.Application.Contracts;
-using Agents.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;

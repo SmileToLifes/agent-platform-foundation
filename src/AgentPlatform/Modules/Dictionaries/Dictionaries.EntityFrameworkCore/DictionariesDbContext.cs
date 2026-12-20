@@ -1,5 +1,5 @@
+using Dictionaries.Domain.Entities;
 using Database.EntityFrameworkCore;
-using Dictionaries.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace Dictionaries.EntityFrameworkCore;

@@ -1,7 +1,8 @@
+using ModelGateway.Domain.IRepositories;
+using ModelGateway.EntityFrameworkCore.Repositories;
 using Database.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using ModelGateway.Domain;
 
 namespace ModelGateway.EntityFrameworkCore;
 

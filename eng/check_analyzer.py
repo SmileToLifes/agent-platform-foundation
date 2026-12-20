@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directo
     root = Path(directory)
     (root / "Probe.csproj").write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
-        '</PropertyGroup></Project>', encoding="utf-8")
+        '</PropertyGroup><ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" /></ItemGroup></Project>', encoding="utf-8")
     (root / "Bad.cs").write_text("""
 using System.Threading.Tasks;
 public record BadArgs(string Id);
@@ -21,11 +21,36 @@ public class BadRequest(int id)
     public void Load(string name) { }
 }
 """, encoding="utf-8")
+    # 模拟文件放错目录、服务漏写后缀与配对接口。
+    services = root / "AgentPlatform/Modules/Probe/Probe.Application/Services"
+    services.mkdir(parents=True)
+    (services / "ProbeService.cs").write_text("""
+namespace Probe.Application;
+/// <summary>故意使用错误命名空间和服务名称。</summary>
+public sealed class ProbeService { }
+""", encoding="utf-8")
+    # 故意违规的控制器和路由，确保控制器分层检查已启用。
+    (root / "BadHttp.cs").write_text("""
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+public interface ITestRepository { }
+public interface ITestDomainService { }
+public class BadApi : ControllerBase
+{
+    public BadApi(ITestRepository store, ITestDomainService service) { }
+    public void Save(string name) { }
+}
+public static class BadRoutes
+{
+    public static void Register(IEndpointRouteBuilder routes) => routes.MapPost("/bad", () => "bad");
+}
+""", encoding="utf-8")
     result = subprocess.run(["dotnet", "build", "-c", "Release"], cwd=root, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
-    expected = {f"AP{i:03}" for i in range(1, 13)}
+    expected = {f"AP{i:03}" for i in range(1, 23)}
     missing = expected - set(re.findall(r"error (AP[0-9]{3})", result.stdout))
     if not result.returncode or missing:
         print(result.stdout)
         raise SystemExit(f"缺少诊断 {sorted(missing)}")
-    print("AP001 至 AP012 违规样例均被拒绝。")
+    print("AP001 至 AP022 违规样例均被拒绝。")

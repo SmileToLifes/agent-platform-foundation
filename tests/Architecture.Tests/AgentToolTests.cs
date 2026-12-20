@@ -1,15 +1,26 @@
+using AI.ExtensionsAI.Gateways;
+using ModelGateway.Application.Contracts.Contexts;
+using ModelGateway.Application.Contracts.Dtos;
+using ModelGateway.Application.Contracts.IServices;
+using ModelGateway.Application.Contracts.Requests;
+using Runtime.Application.Contracts.Requests;
+using Runtime.Application.Services;
+using Tools.Application.Contracts.Access;
+using Tools.Application.Contracts.Bindings;
+using Tools.Application.Contracts.Definitions;
+using Tools.Application.Contracts.Enums;
+using Tools.Application.Contracts.Policies;
+using Tools.Application.Contracts.Requests;
+using Tools.Application.Contracts.Scopes;
+using Tools.Application.Services;
+using Tools.Mcp.Bindings;
+using Tools.Mcp.Options;
 using System.Collections.Immutable;
 using System.IO.Pipelines;
-using AI.ExtensionsAI;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
-using Runtime.Application;
-using ModelGateway.Application.Contracts;
-using Tools.Application;
-using Tools.Application.Contracts;
-using Tools.Mcp;
 using Xunit;
 
 namespace Architecture.Tests;
@@ -33,7 +44,7 @@ public sealed class AgentToolTests
     private readonly Meter _meter = new();
 
     /// <summary>替代数据库的计量记录器。</summary>
-    private sealed class Meter : IUsageRecorder
+    private sealed class Meter : IUsageRecordingAppService
     {
         /// <summary>测试中已记录的模型调用。</summary>
         public List<ModelInvocationContext> Calls { get; } = [];
@@ -86,7 +97,7 @@ public sealed class AgentToolTests
     [Fact]
     public async Task PoliciesRespectScopeAndVersion()
     {
-        var tools = new ToolDiscovery([
+        var tools = new ToolDiscoveryAppService([
             new Local(Define(new ToolInvocationRequest { Name = "fixed" }) with { Category = "personal" }),
             new Local(Define(new ToolInvocationRequest { Name = "wrong" }) with { WorkspaceId = Guid.NewGuid() }),
             new Local(Define(new ToolInvocationRequest { Name = "write" }) with { ApprovedReadOnly = false }),
@@ -117,14 +128,14 @@ public sealed class AgentToolTests
     {
         var access = new Access();
         var tool = new Local(Define(new ToolInvocationRequest { Name = "a" }));
-        var tools = new ToolDiscovery([tool], access);
+        var tools = new ToolDiscoveryAppService([tool], access);
         var session = await tools.OpenAsync(new ToolDiscoveryRequest { Scope = _scope, Policy = Automatic, Description = "课程", Question = "" }, default);
         access.Allowed = false;
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => session.InvokeAsync(new ToolInvocationRequest { Name = "a" }, default));
         Assert.Empty((await tools.OpenAsync(new ToolDiscoveryRequest { Scope = _scope, Policy = Automatic, Description = "课程", Question = "" }, default)).Candidates);
         Assert.Equal(0, tool.Count);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new ToolDiscovery([tool, tool], new Access()).OpenAsync(new ToolDiscoveryRequest { Scope = _scope, Policy = Automatic, Description = "课程", Question = "" }, default));
+            new ToolDiscoveryAppService([tool, tool], new Access()).OpenAsync(new ToolDiscoveryRequest { Scope = _scope, Policy = Automatic, Description = "课程", Question = "" }, default));
     }
 
     /// <summary>未知、超限、重复及带参数的工具请求都不会产生额外调用。</summary>
@@ -143,7 +154,7 @@ public sealed class AgentToolTests
         var tool = new Local(Define(new ToolInvocationRequest { Name = "a" }));
         using var chat = new Model((_, _) => new FunctionCallContent("call", name,
             withArgs ? new Dictionary<string, object?> { ["userId"] = "other" } : []));
-        var runner = new AgentRunner(new ChatModelGateway(chat, _meter), new ToolDiscovery([tool], new Access()));
+        var runner = new AgentRunAppService(new ChatModelGateway(chat, _meter), new ToolDiscoveryAppService([tool], new Access()));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runner.RunAsync(new AgentRunRequest
             {
@@ -173,7 +184,7 @@ public sealed class AgentToolTests
             return new FunctionCallContent($"call-{turns}", options.Tools[0].Name,
                 new Dictionary<string, object?>());
         });
-        var runner = new AgentRunner(new ChatModelGateway(chat, _meter), new ToolDiscovery([second, first], new Access()));
+        var runner = new AgentRunAppService(new ChatModelGateway(chat, _meter), new ToolDiscoveryAppService([second, first], new Access()));
         var result = await runner.RunAsync(new AgentRunRequest { Scope = _scope, Node = _node, Policy = Automatic, Description = "课程", Question = "汇总" }, default);
         Assert.Equal(["a", "b"], result.Calls.Select(c => c.Name));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -233,7 +244,7 @@ public sealed class AgentToolTests
                 Assert.Null(options.Tools);
                 return new Microsoft.Extensions.AI.TextContent("已找到数学课");
             });
-            var runner = new AgentRunner(new ChatModelGateway(chat, _meter), new ToolDiscovery([binding], access));
+            var runner = new AgentRunAppService(new ChatModelGateway(chat, _meter), new ToolDiscoveryAppService([binding], access));
             var result = await runner.RunAsync(new AgentRunRequest { Scope = _scope, Node = _node, Policy = Automatic, Description = "课程助手", Question = "我选了什么？" }, cancellationToken);
             Assert.Equal("已找到数学课", result.Answer);
             Assert.Equal("v1", Assert.Single(result.Calls).Revision);

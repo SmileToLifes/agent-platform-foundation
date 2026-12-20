@@ -9,13 +9,15 @@ alwaysApply: false
 
 # Backend Rules
 
+- 同类依赖在所属项目的 `DependencyInjection.cs` 中用 `IServiceCollection` 扩展显式注册。应用层用 `Add<Module>Application` 绑定应用服务及其领域服务，持久化层负责仓储与上下文。依赖 HTTP 身份的 Access 实现由宿主统一绑定。宿主 `Program.cs` 调用组合入口，避免重复注册。
+
 - 执行全局中文注释规范，接口及实现、DTO 每个字段、私有成员、测试和路由都需要说明。保持 XML 文档生成开启，禁止忽略 CS1591。
 
 - 使用 .NET 10 LTS、ASP.NET Core 和 nullable reference types。
 - 公共异步方法接收 `CancellationToken`，不使用 `.Result`、`.Wait()` 或 `async void`。
 - API 返回稳定错误码、`requestId`/`traceId`，禁止向客户端暴露堆栈、连接串或上游密钥。
-- Agent 模块的 Controller 或 Minimal API 端点放在 HttpApi，负责协议转换、输入校验和调用应用契约。禁止直接使用仓储、DbContext 或应用服务实现类。
-- 聚合仓储接口放在 Domain/Repositories，实现在 EntityFrameworkCore/Repositories。仓储接口使用领域类型，不暴露 IQueryable、DbSet 或 EF Core 跟踪对象。Application.Contracts 不暴露领域实体。
+- Agent 模块的 业务控制器放在 HttpApi/Controllers，负责协议转换、输入校验和调用应用契约。禁止直接使用仓储、DbContext 或应用服务实现类。
+- 聚合仓储接口放在 Domain/IRepositories，实现在 EntityFrameworkCore/Repositories。仓储接口使用领域类型，不暴露 IQueryable、DbSet 或 EF Core 跟踪对象。Application.Contracts 不暴露领域实体。
 - 模块的 DbContext、通用 Configurations、仓储和持久化注册放在 EntityFrameworkCore。使用 AddPlatformDbContext 解析模块配置，厂商映射和迁移放在 `src/Migrations/<Provider>/<Module>.Migrations.<Provider>`。Application 负责定义事务边界，仓储不得自行提交导致业务数据与 Outbox 分开落库。
 - 用架构测试检查程序集依赖、跨模块引用和端点越层访问。
 - 使用依赖注入和 Options 模式；配置启动时校验，密钥通过 secret reference 注入。
@@ -24,3 +26,9 @@ alwaysApply: false
 - 日志使用结构化字段，至少包含 `traceId`、`workspaceId/orgId`、`executionId`（适用时），不记录向量、密钥和完整敏感正文。
 - 每个命令处理器明确事务边界，事务内写业务数据和 Outbox。
 
+## HTTP 方法与学校部署
+
+- 业务接口从 ApiControllerBase 派生，显式指定稳定路由、REST 方法及参数绑定来源。保留字段名、原有授权和错误码。控制器只处理协议，进入业务层前封装一个请求对象。
+- 各宿主通过 AddPlatformControllers 和 MapControllers 装配。模块用 AddXxxHttpApi 加载控制器。基础设施探针保留在宿主 Endpoints，页面保留在 Pages。
+- 默认 Api:HttpMethodMode 为 Rest。GetPostOnly 在启动时统一把 PUT、PATCH、DELETE 映射到 POST。禁止复制控制器、按学校写分支或在业务层按 HTTP 方法分派。
+- URL 和参数来源保持不变。存在多个同址写操作时，客户端应发送 X-HTTP-Method-Override 指定原写方法。新增路由必须验证两种模式、同址冲突、权限和无效输入。

@@ -1,4 +1,4 @@
-using Agents.Domain;
+using Agents.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 

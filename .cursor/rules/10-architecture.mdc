@@ -6,10 +6,10 @@ alwaysApply: true
 # Architecture Rules
 
 - Agent 后端采用原生 .NET，借鉴 ABP 分层。每个业务模块集中在 `src/AgentPlatform/Modules/<Module>/`，核心模块按五层建立同名前缀的独立程序集，随实际用例引入。
-- `<Module>.Domain` 定义领域规则与仓储接口。`<Module>.Application.Contracts` 定义 DTO、应用服务接口、错误码与版本化集成事件，二者互不引用。
+- `<Module>.Domain` 在 Entities 定义实体，在 IRepositories 定义仓储接口，在 IServices 和 Services 定义并实现领域服务。`<Module>.Application.Contracts` 定义 DTO、应用服务接口、错误码与版本化集成事件，二者互不引用。
 - `<Module>.Application` 引用本模块 Domain 和 Application.Contracts，负责用例编排、授权和事务边界。
 - `<Module>.EntityFrameworkCore` 引用本模块 Domain 实现仓储，按需引用 Application 中的持久化接口。持久化项目统一使用 EntityFrameworkCore 后缀，仓储放在 Repositories 目录。
-- `<Module>.HttpApi` 承载 Controller 或 Minimal API 端点，业务依赖仅限本模块 Application.Contracts。宿主在装配入口注册实现和映射端点，Worker 通过应用契约执行任务。
+- `<Module>.HttpApi` 通过 Controllers 目录承载业务控制器，业务依赖仅限本模块 Application.Contracts。宿主在装配入口注册实现和映射端点，Worker 通过应用契约执行任务。
 - 按需增加 Integration、Redis、HttpApi.Client 等适配项目，拆分服务时以业务模块为单位。
 - `src/BuildingBlocks/` 按职责存放公共项目。`BuildingBlocks.Core` 仅含通用技术契约，`BuildingBlocks.AspNetCore` 供 Web 宿主及 HttpApi 引用。Worker 使用通用宿主。业务 DTO 由所属模块或服务的契约项目维护，向量 DTO 放在 `VectorService.Contracts`，存储适配器留在服务内部。
 - 公共消息、缓存、存储、可观测性组件随实际复用需求增加，不预建空项目。数据库组件继续使用 `Database.*`。
@@ -31,4 +31,3 @@ alwaysApply: true
 # Service Split Criteria
 
 仅当出现独立扩容、安全区隔离、发布节奏冲突或明确可靠性瓶颈时拆分服务。拆分前应记录 ADR，并证明模块契约已稳定。
-

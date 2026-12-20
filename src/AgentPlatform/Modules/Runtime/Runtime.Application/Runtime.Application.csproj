@@ -2,5 +2,6 @@
   <ItemGroup>
     <ProjectReference Include="../../Tools/Tools.Application.Contracts/Tools.Application.Contracts.csproj" />
     <ProjectReference Include="../../ModelGateway/ModelGateway.Application.Contracts/ModelGateway.Application.Contracts.csproj" />
+    <ProjectReference Include="../Runtime.Application.Contracts/Runtime.Application.Contracts.csproj" />
   </ItemGroup>
 </Project>

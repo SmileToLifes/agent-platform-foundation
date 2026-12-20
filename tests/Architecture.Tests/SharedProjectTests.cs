@@ -10,6 +10,7 @@ public sealed class SharedProjectTests
     [Theory]
     [InlineData("BuildingBlocks", "BuildingBlocks.Core")]
     [InlineData("AgentPlatform", "VectorService.Contracts")]
+    [InlineData("AgentPlatform/Modules/Dictionaries", "Dictionaries.Application.Contracts")]
     [InlineData("AgentPlatform/Modules/Tools", "Tools.Application.Contracts")]
     [InlineData("AgentPlatform/Modules/ModelGateway", "ModelGateway.Application.Contracts")]
     public void ContractsRemainStandalone(string folder, string project)
@@ -21,15 +22,21 @@ public sealed class SharedProjectTests
     }
 
     /// <summary>限制执行循环的依赖方向，模型和 MCP SDK 只能由适配器装配。</summary>
-    [Fact]
-    public void RuntimeOnlyUsesBusinessContracts()
+    /// <param name="project">被检查的运行时项目。</param>
+    [Theory]
+    [InlineData("Runtime.Application")]
+    [InlineData("Runtime.Application.Contracts")]
+    public void RuntimeOnlyUsesBusinessContracts(string project)
     {
-        var xml = LoadProject(new ProjectLocation { Folder = "AgentPlatform/Modules/Runtime", Project = "Runtime.Application" });
+        var xml = LoadProject(new ProjectLocation { Folder = "AgentPlatform/Modules/Runtime", Project = project });
         Assert.Empty(xml.Descendants("PackageReference"));
         var references = xml.Descendants("ProjectReference")
             .Select(r => Path.GetFileNameWithoutExtension(r.Attribute("Include")!.Value.Replace('\\', '/')))
             .Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(["ModelGateway.Application.Contracts", "Tools.Application.Contracts"], references);
+        string[] expected = project == "Runtime.Application"
+            ? ["ModelGateway.Application.Contracts", "Runtime.Application.Contracts", "Tools.Application.Contracts"]
+            : ["ModelGateway.Application.Contracts", "Tools.Application.Contracts"];
+        Assert.Equal(expected, references);
     }
 
     /// <summary>确保当前后台服务使用通用宿主，不直接引用公共 Web 项目或 ASP.NET Core 运行时。</summary>

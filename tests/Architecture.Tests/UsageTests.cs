@@ -1,11 +1,17 @@
+using ModelGateway.Application.Contracts.Access;
+using ModelGateway.Application.Contracts.Contexts;
+using ModelGateway.Application.Contracts.Dtos;
+using ModelGateway.Application.Contracts.IServices;
+using ModelGateway.Application.Contracts.Requests;
+using ModelGateway.Application.Contracts.Results;
+using ModelGateway.Application.Contracts.Summaries;
+using ModelGateway.EntityFrameworkCore;
 using System.Net;
 using System.Net.Http.Json;
 using BuildingBlocks.AspNetCore.Api;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using ModelGateway.Application.Contracts;
-using ModelGateway.EntityFrameworkCore;
 
 /// <summary>用实际 HTTP 管道核对模型、智能体和节点的消耗统计。</summary>
 public sealed partial class AgentsTests
@@ -49,7 +55,7 @@ public sealed partial class AgentsTests
         Xunit.Assert.True(connection == db.Database.GetConnectionString());
         await db.Database.MigrateAsync();
         Xunit.Assert.False(db.Database.HasPendingModelChanges());
-        var meter = scope.ServiceProvider.GetRequiredService<IUsageRecorder>();
+        var meter = scope.ServiceProvider.GetRequiredService<IUsageRecordingAppService>();
         var node = new ModelNodeDto
         {
             AgentId = Guid.NewGuid(),

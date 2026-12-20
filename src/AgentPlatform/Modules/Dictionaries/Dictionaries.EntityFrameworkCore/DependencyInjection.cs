@@ -1,7 +1,8 @@
+using Dictionaries.Domain.IRepositories;
+using Dictionaries.EntityFrameworkCore.Repositories;
 using Database.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Dictionaries.Domain;
 
 namespace Dictionaries.EntityFrameworkCore;
 

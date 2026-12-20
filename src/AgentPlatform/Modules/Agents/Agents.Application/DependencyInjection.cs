@@ -1,5 +1,5 @@
-using Agents.Application.Contracts;
-using Agents.Domain.Repositories;
+using Agents.Application.Contracts.IServices;
+using Agents.Application.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Agents.Application;

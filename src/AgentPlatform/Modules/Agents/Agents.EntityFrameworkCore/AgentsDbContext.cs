@@ -1,6 +1,6 @@
-using Agents.Domain;
-using Database.EntityFrameworkCore;
 using Agents.EntityFrameworkCore.Configurations;
+using Agents.Domain.Entities;
+using Database.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Agents.EntityFrameworkCore;

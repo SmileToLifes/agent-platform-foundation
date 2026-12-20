@@ -2,6 +2,6 @@
   <ItemGroup>
     <ProjectReference Include="../Dictionaries.Application.Contracts/Dictionaries.Application.Contracts.csproj" />
     <ProjectReference Include="../Dictionaries.Domain/Dictionaries.Domain.csproj" />
-
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.12" />
   </ItemGroup>
 </Project>

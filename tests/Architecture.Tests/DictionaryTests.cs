@@ -1,8 +1,10 @@
+using Dictionaries.Application.Contracts.Access;
+using Dictionaries.Application.Contracts.Results;
+using Dictionaries.Application.Contracts.Scopes;
+using Dictionaries.Domain.Entities;
+using Dictionaries.EntityFrameworkCore;
 using System.Net;
 using System.Net.Http.Json;
-using Dictionaries.Application.Contracts;
-using Dictionaries.Domain;
-using Dictionaries.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

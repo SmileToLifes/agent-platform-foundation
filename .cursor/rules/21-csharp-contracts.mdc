@@ -12,3 +12,11 @@ alwaysApply: false
 - 每个业务方法零或一个业务对象，单个基础值也封装。不得用元组、object、字典、params 或 ref/out 绕过。异步取消令牌独立置末，命名 cancellationToken。
 - 例如 `Task<ModelDecisionResult> DecideAsync(ModelDecisionRequest request, CancellationToken cancellationToken)`。内部结果 Result，对外响应 Response，传输明细 Dto，执行上下文 Context，配置 Options。接口用 I 前缀，异步方法用 Async 后缀。
 - 每个公开类型独立同名文件，按职责放入所属模块。按 05-comments 编写中文 XML 注释。依赖注入用普通构造函数逐项注入，框架签名及生成文件例外范围见规范。
+
+## 模块目录与服务命名
+
+- AP013 要求模块命名空间与项目名、相对目录一致。实体归 Domain/Entities，查询条件归 Domain/Criteria，仓储接口归 Domain/IRepositories，实现归 EntityFrameworkCore/Repositories。业务控制器归 HttpApi/Controllers。
+- AP014 要求应用接口 Application.Contracts/IServices/IXxxAppService.cs 与实现 Application/Services/XxxAppService.cs 配对。领域接口 Domain/IServices/IXxxDomainService.cs 与实现 Domain/Services/XxxDomainService.cs 配对。仓储同样按 IXxxRepository 和 XxxRepository 配对。
+- 数据按 Dtos、Requests、Results、Responses、Scopes、Contexts、Items、Summaries 分类。Access、Gateways、Bindings 和 Sessions 分别保存鉴权、网关、工具绑定及会话契约。按需建目录，禁止空壳服务。
+
+- AP015–022 检查控制器目录、继承、命名、依赖、路由和显式绑定。只允许控制器入口组合多个 HTTP 参数，应用和领域方法继续执行单一业务对象要求。

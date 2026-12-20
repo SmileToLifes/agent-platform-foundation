@@ -6,7 +6,7 @@
 
 `IdentityAccess`、`ModelGateway`、`Agents`、`Workflows`、`Knowledge`、`Tools`、`Publishing`、`OpenApplications`、`Runtime`、`Audit`。
 
-每个模块一个目录。以 `src/AgentPlatform/Modules/Agents/` 为例，五个项目为 `Agents.Domain`、`Agents.Application.Contracts`、`Agents.Application`、`Agents.EntityFrameworkCore` 和 `Agents.HttpApi`。仓储接口和实现分别归 Domain 和 EntityFrameworkCore。依赖方向见[架构规则](../rules/10-architecture.mdc)，样板和验收见[实施方案](../../docs/01-技术选型与实施方案.md)第 4、5 节。
+每个模块一个目录。以 `src/AgentPlatform/Modules/Agents/` 为例，五个项目为 `Agents.Domain`、`Agents.Application.Contracts`、`Agents.Application`、`Agents.EntityFrameworkCore` 和 `Agents.HttpApi`。仓储接口和实现分别归 Domain/IRepositories 和 EntityFrameworkCore/Repositories。应用服务和领域服务分别使用 AppService 和 DomainService 后缀。依赖方向见[架构规则](../rules/10-architecture.mdc)，样板和验收见[实施方案](../../docs/01-技术选型与实施方案.md)第 4、5 节。
 
 - `Workflows` 只依赖执行器抽象，不引用具体模型、向量库或 MCP SDK。
 - `Knowledge` 拥有文档和分段，不拥有向量物理存储。

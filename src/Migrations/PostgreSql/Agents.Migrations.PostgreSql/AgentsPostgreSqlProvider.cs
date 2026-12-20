@@ -1,4 +1,4 @@
-using Agents.Domain;
+using Agents.Domain.Entities;
 using Agents.EntityFrameworkCore;
 using Database.PostgreSql;
 using Microsoft.EntityFrameworkCore;

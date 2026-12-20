@@ -1,6 +1,6 @@
+using ModelGateway.Domain.Entities;
 using Database.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
-using ModelGateway.Domain;
 
 namespace ModelGateway.EntityFrameworkCore;
 

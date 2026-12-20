@@ -1,7 +1,9 @@
 @page "/admin/models/usage"
-@using ModelGateway.Application.Contracts
+@using ModelGateway.Application.Contracts.IServices
+@using ModelGateway.Application.Contracts.Requests
+@using ModelGateway.Application.Contracts.Results
 @using Microsoft.Extensions.Primitives
-@inject IUsageReports Reports
+@inject IUsageReportAppService Reports
 @* 管理端按 UTC 选择日期，链接保留当前筛选项，所有数据均通过服务端鉴权。 *@
 @{
     Layout = null;

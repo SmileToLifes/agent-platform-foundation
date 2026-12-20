@@ -1,4 +1,4 @@
-using Agents.Domain.Repositories;
+using Agents.Domain.IRepositories;
 using Agents.EntityFrameworkCore.Repositories;
 using Database.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;

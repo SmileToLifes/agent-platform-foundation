@@ -1,6 +1,6 @@
+using ModelGateway.EntityFrameworkCore;
 using Database.PostgreSql;
 using Microsoft.EntityFrameworkCore;
-using ModelGateway.EntityFrameworkCore;
 
 namespace ModelGateway.Migrations.PostgreSql;
 

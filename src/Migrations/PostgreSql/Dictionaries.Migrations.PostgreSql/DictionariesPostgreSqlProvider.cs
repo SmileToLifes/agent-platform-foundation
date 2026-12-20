@@ -1,6 +1,6 @@
-using Database.PostgreSql;
+using Dictionaries.Domain.Entities;
 using Dictionaries.EntityFrameworkCore;
-using Dictionaries.Domain;
+using Database.PostgreSql;
 using Microsoft.EntityFrameworkCore;
 
 namespace Dictionaries.Migrations.PostgreSql;

@@ -102,7 +102,7 @@ flowchart TB
 
 ## 请求跟踪
 
-按下图顺序调试 `GET /api/v1/agents`。建议先在 [AgentEndpoints](AgentPlatform/Modules/Agents/Agents.HttpApi/Endpoints/AgentEndpoints.cs) 和 [AgentAppService](AgentPlatform/Modules/Agents/Agents.Application/AgentAppService.cs) 设置断点。
+按下图顺序调试 `GET /api/v1/agents`。建议先在 [AgentController](AgentPlatform/Modules/Agents/Agents.HttpApi/Controllers/AgentController.cs) 和 [AgentAppService](AgentPlatform/Modules/Agents/Agents.Application/Services/AgentAppService.cs) 设置断点。
 
 ```mermaid
 sequenceDiagram
@@ -129,7 +129,7 @@ sequenceDiagram
 ```
 
 1. 宿主把 `/api/v1` 和模块端点 `/agents` 组合起来。中间件沿用非空 `X-Request-Id` 或使用宿主跟踪标识。它只用于关联请求，不代表身份或幂等键。
-2. [AgentReadAccess](AgentPlatform/Agent.Api/AgentReadAccess.cs) 要求同一已认证身份提供 `ClaimTypes.NameIdentifier`、`workspace_id` 和 `permission=agents.read.own`。前两项必须能解析成非空 GUID。正式 CAS 尚未接入，直接添加工作空间请求头不会获得权限。
+2. [AgentReadAccess](AgentPlatform/Agent.Api/Access/AgentReadAccess.cs) 要求同一已认证身份提供 `ClaimTypes.NameIdentifier`、`workspace_id` 和 `permission=agents.read.own`。前两项必须能解析成非空 GUID。正式 CAS 尚未接入，直接添加工作空间请求头不会获得权限。
 3. [AgentRepository](AgentPlatform/Modules/Agents/Agents.EntityFrameworkCore/Repositories/AgentRepository.cs) 将三个筛选条件放入数据库查询。应用层只返回 `id`、`code`、`name` 和 `status`。取消信号从 HTTP 传至 EF 查询。
 
 ### 内部向量接口
@@ -227,7 +227,7 @@ Get-Content $usageSql
 这是开发演练，当前接口尚未提供该参数。
 
 1. **约定输入。** 在 `Agents.Application.Contracts` 定义筛选条件，明确空白值、长度和匹配规则。范围信息继续由 `IAgentReadAccess` 提供。
-2. **接收请求。** 在 `AgentEndpoints` 绑定查询参数并执行格式校验。保持现有响应封装和取消信号传递。
+2. **接收请求。** 在 `AgentController` 绑定查询参数并执行格式校验。保持现有响应封装和取消信号传递。
 3. **编排用例。** 在 `AgentAppService` 检查读取范围，规范化筛选值，再传给 `IAgentRepository`。同步修改领域接口与 EF 实现。
 4. **验证查询。** 在 `AgentRepository` 现有工作空间、所有者和软删除条件上追加筛选，保留稳定排序。在真实数据库验证中文名称、空值和同名跨空间记录。
 5. **检查影响。** 不传参数时应与旧结果一致。若只查询现有列且模型未变，无需新增迁移。修改接口后同步更新测试和本指南。
@@ -258,7 +258,7 @@ dotnet test ./src/Backend.sln --no-build --filter "FullyQualifiedName~MigratedDa
 
 ## 智能体动态工具调用样板
 
-入口为 [AgentRunner.RunAsync](AgentPlatform/Modules/Runtime/Runtime.Application/AgentRunner.cs)。这是由测试装配的进程内样板，尚无对外执行路由。测试使用可控的 `IChatClient` 和真实 MCP SDK 内存管道，不需要 API Key、网络服务或数据库。
+入口为 [AgentRunAppService.RunAsync](AgentPlatform/Modules/Runtime/Runtime.Application/Services/AgentRunAppService.cs)。这是由测试装配的进程内样板，尚无对外执行路由。测试使用可控的 `IChatClient` 和真实 MCP SDK 内存管道，不需要 API Key、网络服务或数据库。
 
 ```powershell
 dotnet test ./src/Backend.sln --filter "FullyQualifiedName~AgentToolTests"
@@ -284,7 +284,7 @@ sequenceDiagram
     M-->>R: 最终回答
 ```
 
-- 在 `ToolDiscovery.OpenAsync` 检查为何命中或排除某个工具。在 `AgentRunner.RunAsync` 查看轮次和剩余候选，在 `McpReadTool.InvokeAsync` 核对协议调用。
+- 在 `ToolDiscoveryAppService.OpenAsync` 检查为何命中或排除某个工具。在 `AgentRunAppService.RunAsync` 查看轮次和剩余候选，在 `McpReadTool.InvokeAsync` 核对协议调用。
 - 工具策略、执行身份、审批标记、连接和版本说明必须来自可信宿主。不得将客户端 JSON 直接当作可信策略。调用方负责限制模型数据出境、结果脱敏和释放连接。
 - 当前支持手动固定、关键词匹配和混合发现。未接入生产目录、授权源、模型凭据、持久化任务和审计。Microsoft Agent Framework 仍待评估。见[实施方案](../docs/01-技术选型与实施方案.md)第 4.7 节。
 
@@ -307,8 +307,10 @@ sequenceDiagram
 | 文件 | 职责与维护提示 |
 |---|---|
 | [Agent.Api.csproj](AgentPlatform/Agent.Api/Agent.Api.csproj) | 管理端 Web 宿主。引用模块服务、HTTP 层、持久化层和 PostgreSQL 迁移包，供启动时组装实现。 |
-| [Program.cs](AgentPlatform/Agent.Api/Program.cs) | 启动入口。注册依赖与就绪检查，启用请求追踪和异常处理，挂载 /api/v1 路由组。 |
-| [AgentReadAccess.cs](AgentPlatform/Agent.Api/AgentReadAccess.cs) | 从已认证身份读取 NameIdentifier、workspace_id 和 agents.read.own 权限，缺少条件时不授予读取范围。 |
+| [Program.cs](AgentPlatform/Agent.Api/Program.cs)、[路由映射](AgentPlatform/Agent.Api/Endpoints/HealthEndpoints.cs) | 启动入口。注册依赖与就绪检查，启用请求追踪和异常处理，装配控制器、页面和探针。 |
+| [宿主服务扩展](AgentPlatform/Agent.Api/DependencyInjection.cs) | AddAgentApiServices 组合 HTTP 权限来源、业务模块和数据库配置。新增权限实现放入 AddAgentApiAccess。 |
+| [智能体](AgentPlatform/Modules/Agents/Agents.Application/DependencyInjection.cs)、[字典](AgentPlatform/Modules/Dictionaries/Dictionaries.Application/DependencyInjection.cs)、[模型网关](AgentPlatform/Modules/ModelGateway/ModelGateway.Application/DependencyInjection.cs) | 在各自的应用层扩展中注册应用服务及所需领域服务，仓储和上下文由持久化扩展注册。 |
+| [AgentReadAccess.cs](AgentPlatform/Agent.Api/Access/AgentReadAccess.cs) | 从已认证身份读取 NameIdentifier、workspace_id 和 agents.read.own 权限，缺少条件时不授予读取范围。 |
 | [appsettings.json](AgentPlatform/Agent.Api/appsettings.json) | 平台默认数据库、Agents 的 Schema、主机名和日志级别。连接凭据从环境注入。 |
 | [Properties/launchSettings.json](AgentPlatform/Agent.Api/Properties/launchSettings.json) | 本地 Agent.Api 启动配置，使用 Development 环境和 5091 端口。 |
 
@@ -326,29 +328,29 @@ sequenceDiagram
 | 文件 | 职责与维护提示 |
 |---|---|
 | [Agents.HttpApi.csproj](AgentPlatform/Modules/Agents/Agents.HttpApi/Agents.HttpApi.csproj) | 仅引用本模块应用契约、公共 Web 组件与 ASP.NET Core 框架。 |
-| [Endpoints/AgentEndpoints.cs](AgentPlatform/Modules/Agents/Agents.HttpApi/Endpoints/AgentEndpoints.cs) | 注册名为 ListAgents 的 GET /agents，传递取消信号并封装响应。完整路径由宿主组装。 |
+| [Controllers/AgentController.cs](AgentPlatform/Modules/Agents/Agents.HttpApi/Controllers/AgentController.cs) | 注册名为 ListAgents 的 GET /agents，传递取消信号并封装响应。完整路径由控制器声明。 |
 
 **`AgentPlatform/Modules/Agents/Agents.Application.Contracts/`**
 
 | 文件 | 职责与维护提示 |
 |---|---|
 | [Agents.Application.Contracts.csproj](AgentPlatform/Modules/Agents/Agents.Application.Contracts/Agents.Application.Contracts.csproj) | 面向 HTTP 层和其他模块的纯契约程序集，不引用领域、EF 或 Web。 |
-| [IAgentAppService.cs](AgentPlatform/Modules/Agents/Agents.Application.Contracts/IAgentAppService.cs) | 定义 IAgentAppService、AgentDto、IAgentReadAccess 和 AgentReadScope，约定列表输出和可见范围。 |
+| [IAgentAppService.cs](AgentPlatform/Modules/Agents/Agents.Application.Contracts/IServices/IAgentAppService.cs) | 定义列表应用契约。数据、读取权限和范围分别归 Dtos、Access 和 Scopes。 |
 
 **`AgentPlatform/Modules/Agents/Agents.Application/`**
 
 | 文件 | 职责与维护提示 |
 |---|---|
 | [Agents.Application.csproj](AgentPlatform/Modules/Agents/Agents.Application/Agents.Application.csproj) | 引用本模块契约、领域和 DI 抽象。用例不直接依赖具体存储。 |
-| [AgentAppService.cs](AgentPlatform/Modules/Agents/Agents.Application/AgentAppService.cs) | 实现 ListAsync，先检查读取范围，再调用仓储并映射 DTO。同文件的 AddAgentsApplication 注册作用域服务。 |
+| [AgentAppService.cs](AgentPlatform/Modules/Agents/Agents.Application/Services/AgentAppService.cs) | 实现 ListAsync，先检查读取范围，再调用仓储并映射 DTO。项目根目录 DependencyInjection.cs 中的 AddAgentsApplication 注册作用域服务。 |
 
 **`AgentPlatform/Modules/Agents/Agents.Domain/`**
 
 | 文件 | 职责与维护提示 |
 |---|---|
 | [Agents.Domain.csproj](AgentPlatform/Modules/Agents/Agents.Domain/Agents.Domain.csproj) | 独立领域程序集，不依赖 Web、数据库驱动或应用服务。 |
-| [Agent.cs](AgentPlatform/Modules/Agents/Agents.Domain/Agent.cs) | 智能体主记录，含工作空间、所有者、状态、行版本和软删除时间。当前只支持持久化还原和读取。 |
-| [Repositories/IAgentRepository.cs](AgentPlatform/Modules/Agents/Agents.Domain/Repositories/IAgentRepository.cs) | 定义按工作空间和所有者查询的仓储接口，返回领域对象集合。 |
+| [Agent.cs](AgentPlatform/Modules/Agents/Agents.Domain/Entities/Agent.cs) | 智能体主记录，含工作空间、所有者、状态、行版本和软删除时间。当前只支持持久化还原和读取。 |
+| [IRepositories/IAgentRepository.cs](AgentPlatform/Modules/Agents/Agents.Domain/IRepositories/IAgentRepository.cs) | 定义按工作空间和所有者查询的仓储接口，返回领域对象集合。 |
 
 **`AgentPlatform/Modules/Agents/Agents.EntityFrameworkCore/`**
 
@@ -358,7 +360,7 @@ sequenceDiagram
 | [AgentsDbContext.cs](AgentPlatform/Modules/Agents/Agents.EntityFrameworkCore/AgentsDbContext.cs) | 提供 Agents 实体集。先应用模块通用映射，再交给已选提供程序补充专用映射。 |
 | [Configurations/AgentConfiguration.cs](AgentPlatform/Modules/Agents/Agents.EntityFrameworkCore/Configurations/AgentConfiguration.cs) | 定义 agent_info 表名、列名、长度、主键与并发标记。行版本递增逻辑尚未实现。 |
 | [Repositories/AgentRepository.cs](AgentPlatform/Modules/Agents/Agents.EntityFrameworkCore/Repositories/AgentRepository.cs) | 无跟踪读取。强制匹配工作空间、所有者及未删除条件，按编码升序返回。 |
-| [AgentsStorageCheck.cs](AgentPlatform/Modules/Agents/Agents.EntityFrameworkCore/AgentsStorageCheck.cs) | 验证连接配置并发起零行查询，检查主表、映射列和读取权限。 |
+| [Agents.EntityFrameworkCore/HealthChecks/AgentsStorageCheck.cs](AgentPlatform/Modules/Agents/Agents.EntityFrameworkCore/HealthChecks/AgentsStorageCheck.cs) | 验证连接配置并发起零行查询，检查主表、映射列和读取权限。 |
 | [DependencyInjection.cs](AgentPlatform/Modules/Agents/Agents.EntityFrameworkCore/DependencyInjection.cs) | AddAgentsPersistence 将 Agents 交给通用注册器，并绑定 IAgentRepository 实现。 |
 
 ### 动态工具执行项目
@@ -368,15 +370,15 @@ sequenceDiagram
 | [Tools.Application.Contracts.csproj](AgentPlatform/Modules/Tools/Tools.Application.Contracts/Tools.Application.Contracts.csproj) | 不依赖 MCP 和模型 SDK，供跨模块引用。 |
 | [工具契约目录](AgentPlatform/Modules/Tools/Tools.Application.Contracts/) | 定义版本策略、主体、候选、实时授权和执行会话。 |
 | [Tools.Application.csproj](AgentPlatform/Modules/Tools/Tools.Application/Tools.Application.csproj) | 只依赖工具契约。 |
-| [ToolDiscovery.cs](AgentPlatform/Modules/Tools/Tools.Application/ToolDiscovery.cs) | 过滤、排序、冻结候选并在调用前复核权限。 |
+| [ToolDiscoveryAppService.cs](AgentPlatform/Modules/Tools/Tools.Application/Services/ToolDiscoveryAppService.cs) | 过滤、排序、冻结候选并在调用前复核权限。 |
 | [Tools.Mcp.csproj](AgentPlatform/Modules/Tools/Tools.Mcp/Tools.Mcp.csproj) | 内部 MCP .NET 客户端适配项目。 |
-| [McpReadTool.cs](AgentPlatform/Modules/Tools/Tools.Mcp/McpReadTool.cs) | 绑定预登记远端工具，不接受模型指定的端点和参数。 |
+| [Tools.Mcp/Bindings/McpReadTool.cs](AgentPlatform/Modules/Tools/Tools.Mcp/Bindings/McpReadTool.cs) | 绑定预登记远端工具，不接受模型指定的端点和参数。 |
 | [ModelGateway.Application.Contracts.csproj](AgentPlatform/Modules/ModelGateway/ModelGateway.Application.Contracts/ModelGateway.Application.Contracts.csproj) | 单轮模型决策纯契约。 |
-| [IModelGateway.cs](AgentPlatform/Modules/ModelGateway/ModelGateway.Application.Contracts/IModelGateway.cs) | 模型工具声明、交互历史、决策 DTO 和服务接口。 |
+| [IModelGateway.cs](AgentPlatform/Modules/ModelGateway/ModelGateway.Application.Contracts/Gateways/IModelGateway.cs) | 模型工具声明、交互历史、决策 DTO 和服务接口。 |
 | [AI.ExtensionsAI.csproj](AI/AI.ExtensionsAI/AI.ExtensionsAI.csproj) | 引用模型网关契约和 Microsoft.Extensions.AI.Abstractions。 |
-| [ChatModelGateway.cs](AI/AI.ExtensionsAI/ChatModelGateway.cs) | 适配 IChatClient，传递声明、解析调用请求和文本。 |
-| [Runtime.Application.csproj](AgentPlatform/Modules/Runtime/Runtime.Application/Runtime.Application.csproj) | 只引用 Tools 和 ModelGateway 的契约。 |
-| [AgentRunner.cs](AgentPlatform/Modules/Runtime/Runtime.Application/AgentRunner.cs) | 控制只读调用循环，限制次数和时间，记录成功调用轨迹。 |
+| [ChatModelGateway.cs](AI/AI.ExtensionsAI/Gateways/ChatModelGateway.cs) | 适配 IChatClient，传递声明、解析调用请求和文本。 |
+| [Runtime.Application.csproj](AgentPlatform/Modules/Runtime/Runtime.Application/Runtime.Application.csproj) | 引用本模块、Tools 和 ModelGateway 的应用契约。 |
+| [Runtime.Application/Services/AgentRunAppService.cs](AgentPlatform/Modules/Runtime/Runtime.Application/Services/AgentRunAppService.cs) | 控制只读调用循环，限制次数和时间，记录成功调用轨迹。 |
 | [AgentToolTests.cs](../tests/Architecture.Tests/AgentToolTests.cs) | 演示装配，验证策略、拒绝路径和 MCP 往返。 |
 
 ### 模型用量与配置中心
@@ -384,19 +386,19 @@ sequenceDiagram
 | 文件 | 职责 |
 | --- | --- |
 | [UsageTests.cs](../tests/Architecture.Tests/UsageTests.cs) | 验证权限隔离、幂等写入、分组、筛选及页面显示。 |
-| [UsageAccess.cs](AgentPlatform/Agent.Api/UsageAccess.cs) | 从已认证主体提取当前空间和报表权限。 |
+| [UsageAccess.cs](AgentPlatform/Agent.Api/Access/UsageAccess.cs) | 从已认证主体提取当前空间和报表权限。 |
 | [计量契约目录](AgentPlatform/Modules/ModelGateway/ModelGateway.Application.Contracts/) | 节点、调用归属、用量记录与报表查询契约。 |
 | [ModelGateway.Application.csproj](AgentPlatform/Modules/ModelGateway/ModelGateway.Application/ModelGateway.Application.csproj) | 组织用量应用服务及依赖。 |
 | [计量服务目录](AgentPlatform/Modules/ModelGateway/ModelGateway.Application/) | 校验用量并生成三层汇总。 |
-| [ModelCall.cs](AgentPlatform/Modules/ModelGateway/ModelGateway.Domain/ModelCall.cs) | 调用事实、数据库分组结果和仓储接口。 |
+| [ModelCall.cs](AgentPlatform/Modules/ModelGateway/ModelGateway.Domain/Entities/ModelCall.cs) | 模型调用事实。分组投影与仓储接口分别归 Projections 和 IRepositories。 |
 | [ModelGateway.Domain.csproj](AgentPlatform/Modules/ModelGateway/ModelGateway.Domain/ModelGateway.Domain.csproj) | 模型调用领域程序集。 |
 | [DependencyInjection.cs](AgentPlatform/Modules/ModelGateway/ModelGateway.EntityFrameworkCore/DependencyInjection.cs) | 注册模型网关上下文和仓储。 |
-| [ModelCallRepository.cs](AgentPlatform/Modules/ModelGateway/ModelGateway.EntityFrameworkCore/ModelCallRepository.cs) | 按调用去重并在数据库内筛选和聚合。 |
+| [ModelCallRepository.cs](AgentPlatform/Modules/ModelGateway/ModelGateway.EntityFrameworkCore/Repositories/ModelCallRepository.cs) | 按调用去重并在数据库内筛选和聚合。 |
 | [ModelGateway.EntityFrameworkCore.csproj](AgentPlatform/Modules/ModelGateway/ModelGateway.EntityFrameworkCore/ModelGateway.EntityFrameworkCore.csproj) | 组织持久化依赖。 |
 | [ModelGatewayDbContext.cs](AgentPlatform/Modules/ModelGateway/ModelGateway.EntityFrameworkCore/ModelGatewayDbContext.cs) | 映射用量字段、主键及时间索引。 |
 | [ModelGateway.HttpApi.csproj](AgentPlatform/Modules/ModelGateway/ModelGateway.HttpApi/ModelGateway.HttpApi.csproj) | 引用 Razor Pages 和应用契约。 |
 | [Usage.cshtml](AgentPlatform/Modules/ModelGateway/ModelGateway.HttpApi/Pages/Usage.cshtml) | 展示汇总、筛选器及节点明细。 |
-| [UsageEndpoints.cs](AgentPlatform/Modules/ModelGateway/ModelGateway.HttpApi/UsageEndpoints.cs) | 映射用量查询 API。 |
+| [ModelUsageController.cs](AgentPlatform/Modules/ModelGateway/ModelGateway.HttpApi/Controllers/ModelUsageController.cs) | 映射用量查询 API。 |
 | [20261219143826_InitialModelUsage.cs](Migrations/PostgreSql/ModelGateway.Migrations.PostgreSql/Migrations/20261219143826_InitialModelUsage.cs) | 创建和回滚用量表及索引。 |
 | [20261219143826_InitialModelUsage.Designer.cs](Migrations/PostgreSql/ModelGateway.Migrations.PostgreSql/Migrations/20261219143826_InitialModelUsage.Designer.cs) | 记录初始迁移的目标模型。 |
 | [ModelGatewayDbContextModelSnapshot.cs](Migrations/PostgreSql/ModelGateway.Migrations.PostgreSql/Migrations/ModelGatewayDbContextModelSnapshot.cs) | 保存模型网关的迁移基线。 |
@@ -480,9 +482,9 @@ sequenceDiagram
 | 文件 | 职责与维护提示 |
 |---|---|
 | [VectorService.Api.csproj](AgentPlatform/VectorService.Api/VectorService.Api.csproj) | 独立向量 Web 宿主，引用公共 Web 层和向量契约。 |
-| [Program.cs](AgentPlatform/VectorService.Api/Program.cs) | 注册单例内存适配器，映射健康探针及内部向量 API。 |
-| [IVectorStoreAdapter.cs](AgentPlatform/VectorService.Api/IVectorStoreAdapter.cs) | 存储适配器接口，定义建索引、读取、写入、检索、删除。接入新引擎从这里开始。 |
-| [InMemoryVectorStore.cs](AgentPlatform/VectorService.Api/InMemoryVectorStore.cs) | 进程内字典存储，逐条检查维度，按元数据过滤并计算余弦相似度，TopK 限制在 1～100。 |
+| [Program.cs](AgentPlatform/VectorService.Api/Program.cs)、[路由映射](AgentPlatform/VectorService.Api/Controllers/VectorIndexController.cs) | 注册单例内存适配器，映射健康探针及内部向量 API。 |
+| [IVectorStoreAdapter.cs](AgentPlatform/VectorService.Api/Adapters/IVectorStoreAdapter.cs) | 存储适配器接口，定义建索引、读取、写入、检索、删除。接入新引擎从这里开始。 |
+| [InMemoryVectorStore.cs](AgentPlatform/VectorService.Api/Adapters/InMemoryVectorStore.cs) | 进程内字典存储，逐条检查维度，按元数据过滤并计算余弦相似度，TopK 限制在 1～100。 |
 | [appsettings.json](AgentPlatform/VectorService.Api/appsettings.json) | 向量服务标识、日志和主机名设置。没有生产向量库连接。 |
 | [Properties/launchSettings.json](AgentPlatform/VectorService.Api/Properties/launchSettings.json) | 本地向量服务的启动配置，监听 5093。 |
 
@@ -493,7 +495,7 @@ sequenceDiagram
 | 文件 | 职责与维护提示 |
 |---|---|
 | [Course.Api.csproj](CoursePlatform/Course.Api/Course.Api.csproj) | 课程 Web 宿主只引用公共 Web 组件，保持独立运行。 |
-| [Program.cs](CoursePlatform/Course.Api/Program.cs) | 提供存活探针、课程和资源空列表，以及平台信息。没有课程业务存储。 |
+| [Program.cs](CoursePlatform/Course.Api/Program.cs)、[路由映射](CoursePlatform/Course.Api/Controllers/CourseController.cs) | 提供存活探针、课程和资源空列表，以及平台信息。没有课程业务存储。 |
 | [appsettings.json](CoursePlatform/Course.Api/appsettings.json) | 课程服务名称、主机名和日志设置。 |
 | [Properties/launchSettings.json](CoursePlatform/Course.Api/Properties/launchSettings.json) | 本地课程服务的启动配置，监听 5092。 |
 
@@ -520,6 +522,37 @@ sequenceDiagram
 - [global.json](../global.json) 位于仓库根目录。SDK 起始版本为 `10.0.100`，`latestFeature` 允许使用同一主次版本的较新功能带，禁用预览版 SDK。与 `Directory.Build.props` 中的 C# 语言版本设置分别生效。
 - 各宿主的 `appsettings.json` 通过 `Service.Name` 标识服务，`AllowedHosts` 配置允许的主机名，`Logging.LogLevel` 设定默认和分类日志级别。
 - `Properties/launchSettings.json` 中的 `profiles` 定义本地启动方案。`commandName` 指定启动方式，`applicationUrl` 配置地址，`environmentVariables` 设置进程环境，`launchBrowser` 和 `dotnetRunMessages` 控制打开浏览器与启动提示。
+
+## 学校部署与请求方法切换
+
+Agent.Api、Course.Api、VectorService.Api 分别读取自己的配置。只需修改受限制的宿主。默认 Rest，变更后重启该宿主，无须改代码或重新编译。配置值拼错会阻止启动。
+
+```json
+{
+  "Api": {
+    "HttpMethodMode": "GetPostOnly"
+  }
+}
+```
+
+也可在宿主进程的环境变量中设置 `Api__HttpMethodMode=GetPostOnly`。恢复时改回 `Rest`，并同步切换调用端。服务端配置改变该实例接受的方法，无法改变浏览器或其他系统已经发出的请求。
+
+| 操作 | Rest | GetPostOnly | URL |
+|---|---|---|---|
+| 查询字典项 | GET | GET | /api/v1/dictionaries/tool_category/items |
+| 保存字典 | PUT | POST | /api/v1/dictionaries/tool_category |
+| 保存选项 | PUT | POST | /api/v1/dictionaries/tool_category/items/teaching |
+| 批量校验 | POST | POST | /api/v1/dictionaries/validate |
+| 历史解析 | POST | POST | /api/v1/dictionaries/resolve |
+
+客户端在统一请求封装中根据部署模式转换写操作，保留路径、查询参数、请求体、内容类型和认证信息。受限模式直接发送 PUT、PATCH、DELETE 返回 405。GET 永远不用于写入。健康探针、页面及框架协议请求不参与业务控制器转换。
+
+**同一地址的写操作**
+
+- 只有一个转换后的操作时，直接发送 POST 即可。多个转换操作共用地址时，使用 `X-HTTP-Method-Override: PUT`、`PATCH` 或 `DELETE`。没有原生 POST 且无法确认写操作时返回 400。
+- 同址已有原生 POST 时，无请求头优先执行原生 POST。例如保存编码恰好为 validate 的字典需要向 /api/v1/dictionaries/validate 发送 POST 并带 `X-HTTP-Method-Override: PUT`，不带头仍执行批量校验。
+- 建议客户端为所有转换后的请求设置该头，网关须透传。受限模式只在当前路径已声明的写操作内选择，重复、未知或与路径不符的指定方法返回 400。学校网关若不能透传该头，部署前须避免同址多写操作。跨域浏览器还需网关支持预检或采用同源代理。
+- 统一实现见[控制器注册](BuildingBlocks/BuildingBlocks.AspNetCore/DependencyInjection.cs)、[方法映射](BuildingBlocks/BuildingBlocks.AspNetCore/Routing/GetPostConvention.cs)及[同址消歧](BuildingBlocks/BuildingBlocks.AspNetCore/Routing/GetPostMatcherPolicy.cs)。同一实例使用一种模式，客户端与网关策略同步部署。
 
 ## 动态业务字典与部署
 

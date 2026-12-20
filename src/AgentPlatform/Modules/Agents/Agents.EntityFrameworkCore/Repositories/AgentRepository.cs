@@ -1,5 +1,7 @@
-using Agents.Domain;
-using Agents.Domain.Repositories;
+using Agents.Domain.Criteria;
+using Agents.Domain.Entities;
+using Agents.Domain.IRepositories;
+using Agents.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Agents.EntityFrameworkCore.Repositories;
