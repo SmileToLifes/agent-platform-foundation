@@ -5,10 +5,11 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace ModelGateway.Migrations.PostgreSql.Migrations
 {
-    /// <inheritdoc />
+    /// <summary>初始化模型调用用量明细及统计索引。</summary>
     public partial class InitialModelUsage : Migration
     {
-        /// <inheritdoc />
+        /// <summary>创建模型调用表和工作空间内的用量查询索引。</summary>
+        /// <param name="migrationBuilder">收集模型用量初始化操作的迁移构建器。</param>
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.EnsureSchema(
@@ -60,7 +61,8 @@ namespace ModelGateway.Migrations.PostgreSql.Migrations
                 columns: new[] { "workspace_id", "started_at" });
         }
 
-        /// <inheritdoc />
+        /// <summary>删除模型调用明细表及其索引，回退前须备份用量数据。</summary>
+        /// <param name="migrationBuilder">收集模型用量回退操作的迁移构建器。</param>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(

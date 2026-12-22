@@ -40,10 +40,14 @@ public sealed class McpReadTool : IReadTool
         _access = access;
     }
 
-    /// <inheritdoc />
+    /// <summary>当前 MCP 绑定对应的只读工具定义。</summary>
     public ToolDefinition Definition => _definition;
 
-    /// <inheritdoc />
+    /// <summary>复核执行范围与远端工具声明后调用已批准的只读工具。</summary>
+    /// <param name="current">本轮调用的执行范围。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>远端工具返回的文本。</returns>
+    /// <exception cref="UnauthorizedAccessException">执行范围不匹配或工具未获只读批准。</exception>
     public async Task<string> InvokeAsync(ExecutionScope current, CancellationToken cancellationToken)
     {
         if (current != _scope || current.WorkspaceId != _definition.WorkspaceId || !_definition.ApprovedReadOnly)

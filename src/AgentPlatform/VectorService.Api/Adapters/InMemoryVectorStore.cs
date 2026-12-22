@@ -17,7 +17,7 @@ public sealed class InMemoryVectorStore : IVectorStoreAdapter
     /// <summary>存储后端的逻辑名称。</summary>
     private const string StoreName = "in-memory-bootstrap";
 
-    /// <inheritdoc />
+    /// <summary>当前进程内向量存储的后端标识。</summary>
     public string Backend => StoreName;
 
     /// <summary>按逻辑编码建立索引或返回同编码的已有索引。</summary>

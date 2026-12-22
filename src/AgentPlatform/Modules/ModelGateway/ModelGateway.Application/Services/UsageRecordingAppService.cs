@@ -18,7 +18,10 @@ public sealed class UsageRecordingAppService : IUsageRecordingAppService
         _store = store;
     }
 
-    /// <inheritdoc />
+    /// <summary>校验模型调用归属并记录本轮已知的 Token 用量。</summary>
+    /// <param name="request">调用标识、执行状态和供应商上报的用量。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>用量记录写入任务。</returns>
     public Task RecordAsync(RecordUsageRequest request, CancellationToken cancellationToken)
     {
         request.Call.Validate();

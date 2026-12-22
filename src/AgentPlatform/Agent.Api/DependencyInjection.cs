@@ -8,6 +8,10 @@ using Dictionaries.Application;
 using Dictionaries.Application.Contracts.Access;
 using Dictionaries.EntityFrameworkCore;
 using Dictionaries.Migrations.PostgreSql;
+using Identity.Application;
+using Identity.Authentication;
+using Identity.EntityFrameworkCore;
+using Identity.Migrations.PostgreSql;
 using ModelGateway.Application;
 using ModelGateway.Application.Contracts.Access;
 using ModelGateway.EntityFrameworkCore;
@@ -24,6 +28,8 @@ internal static class DependencyInjection
     /// <returns>已装配业务模块的服务集合。</returns>
     public static IServiceCollection AddAgentApiServices(this IServiceCollection services, IConfiguration configuration) =>
         services.AddAgentApiAccess()
+            .AddIdentityApplication()
+            .AddPlatformLogin(configuration)
             .AddAgentsApplication()
             .AddDictionariesApplication()
             .AddModelGatewayApplication()
@@ -49,6 +55,10 @@ internal static class DependencyInjection
         {
             Configuration = configuration,
             Providers = [new AgentsPostgreSqlProvider()]
+        }).AddIdentityPersistence(new DatabaseRegistration<IdentityDbContext>
+        {
+            Configuration = configuration,
+            Providers = [new IdentityPostgreSqlProvider()]
         }).AddDictionaryPersistence(new DatabaseRegistration<DictionariesDbContext>
         {
             Configuration = configuration,

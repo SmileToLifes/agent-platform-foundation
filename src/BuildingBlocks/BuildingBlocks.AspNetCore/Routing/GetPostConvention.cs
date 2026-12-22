@@ -8,7 +8,8 @@ namespace BuildingBlocks.AspNetCore.Routing;
 /// <summary>在生成路由时替换业务控制器的写方法，保持路径和参数绑定不变。</summary>
 internal sealed class GetPostConvention : IApplicationModelConvention
 {
-    /// <inheritdoc />
+    /// <summary>按宿主配置转换控制器写操作的方法并保留原始方法信息。</summary>
+    /// <param name="application">待调整的控制器应用模型。</param>
     public void Apply(ApplicationModel application)
     {
         foreach (var controller in application.Controllers)

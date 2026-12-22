@@ -18,6 +18,6 @@
 - [第一版数据库安装包](.cursor/sql/v1/README.md)
 - [数据库结构介绍与字段字典](.cursor/sql/结构介绍.md)
 - [数据库配置与迁移命令](src/README.md)
-- [PostgreSQL 数据结构设计](docs/02-PostgreSQL数据结构设计.md)
+- [数据库设计方案（持续更新）](docs/02-PostgreSQL数据结构设计.md)
 
 原始需求基线 `agent-course-platform-v3.3.md` 未随仓库提供。阶段 0 核对需求来源，按实施方案第 5 节记录范围、技术验证和验收结果。

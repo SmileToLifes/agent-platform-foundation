@@ -33,7 +33,8 @@ public sealed class ContractAnalyzer : DiagnosticAnalyzer
         }.Select((message, index) => new DiagnosticDescriptor($"AP{index + 1:000}",
             message, message, "Contracts", DiagnosticSeverity.Error, true)).Append(StartupValidation).ToImmutableArray();
 
-    /// <inheritdoc />
+    /// <summary>注册并发语法分析规则，跳过自动生成的代码。</summary>
+    /// <param name="context">Roslyn 分析上下文。</param>
     public override void Initialize(AnalysisContext context)
     {
         context.EnableConcurrentExecution();
@@ -79,8 +80,8 @@ public sealed class ContractAnalyzer : DiagnosticAnalyzer
     {
         var member = context.Node;
         var comment = member.GetLeadingTrivia().ToFullString();
-        if (!comment.Contains("<inheritdoc") && (!comment.Contains("<summary>") ||
-            !comment.Any(c => c is >= '一' and <= '鿿')))
+        if (!comment.Contains("<summary>") ||
+            !comment.Any(c => c is >= '一' and <= '鿿'))
             context.ReportDiagnostic(Diagnostic.Create(SupportedDiagnostics[9], member.GetFirstToken().GetLocation()));
         if (member is not ConstructorDeclarationSyntax ctor ||
             context.SemanticModel.GetDeclaredSymbol(ctor) is not IMethodSymbol method) return;

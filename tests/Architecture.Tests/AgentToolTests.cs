@@ -52,7 +52,10 @@ public sealed class AgentToolTests
         /// <summary>逐次保留供应商用量和决策状态以供核对。</summary>
         public List<(bool Success, long? Input, long? Output, long? Total)> Counts { get; } = [];
 
-        /// <inheritdoc />
+        /// <summary>收集每轮调用的归属、执行结果及 Token 数量供测试断言。</summary>
+        /// <param name="request">测试网关上报的调用用量。</param>
+        /// <param name="cancellationToken">请求取消信号。</param>
+        /// <returns>采集完成的任务。</returns>
         public Task RecordAsync(RecordUsageRequest request, CancellationToken cancellationToken)
         {
             Calls.Add(request.Call);
@@ -273,7 +276,10 @@ public sealed class AgentToolTests
         /// <summary>本次检查的授权状态。</summary>
         public bool Allowed { get; set; } = true;
 
-        /// <inheritdoc />
+        /// <summary>返回测试预设的工具授权结果。</summary>
+        /// <param name="request">待验证的工具访问请求。</param>
+        /// <param name="cancellationToken">请求取消信号。</param>
+        /// <returns>测试配置的允许状态。</returns>
         public Task<bool> AllowsAsync(ToolAccessRequest request, CancellationToken cancellationToken) =>
             Task.FromResult(Allowed);
     }
@@ -291,13 +297,16 @@ public sealed class AgentToolTests
             _definition = definition;
         }
 
-        /// <inheritdoc />
+        /// <summary>测试替身向会话公开的工具定义。</summary>
         public ToolDefinition Definition => _definition;
 
         /// <summary>实际进入工具的次数。</summary>
         public int Count { get; private set; }
 
-        /// <inheritdoc />
+        /// <summary>累计工具执行次数并返回固定的成功文本。</summary>
+        /// <param name="scope">本次测试调用的执行范围。</param>
+        /// <param name="cancellationToken">请求取消信号。</param>
+        /// <returns>包含固定成功文本的任务。</returns>
         public Task<string> InvokeAsync(ExecutionScope scope, CancellationToken cancellationToken)
         {
             Count++;
@@ -318,7 +327,11 @@ public sealed class AgentToolTests
             _respond = respond;
         }
 
-        /// <inheritdoc />
+        /// <summary>生成测试预设的非流式模型响应。</summary>
+        /// <param name="messages">本轮测试对话消息。</param>
+        /// <param name="options">可选的模型调用配置。</param>
+        /// <param name="cancellationToken">请求取消信号。</param>
+        /// <returns>模拟的模型响应。</returns>
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, [_respond(messages.ToList(), options!)]))
@@ -326,14 +339,22 @@ public sealed class AgentToolTests
                 Usage = new UsageDetails { InputTokenCount = 13, OutputTokenCount = 7, TotalTokenCount = 20 }
             });
 
-        /// <inheritdoc />
+        /// <summary>拒绝测试替身不支持的流式模型调用。</summary>
+        /// <param name="messages">本轮测试对话消息。</param>
+        /// <param name="options">可选的模型调用配置。</param>
+        /// <param name="cancellationToken">请求取消信号。</param>
+        /// <returns>此替身不生成流式响应。</returns>
+        /// <exception cref="NotSupportedException">调用流式接口时始终抛出。</exception>
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
             ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        /// <inheritdoc />
+        /// <summary>查询测试客户端的扩展服务。</summary>
+        /// <param name="serviceType">请求的服务类型。</param>
+        /// <param name="serviceKey">可选的服务键。</param>
+        /// <returns>测试客户端未注册扩展服务，始终返回空。</returns>
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
 
-        /// <inheritdoc />
+        /// <summary>结束测试客户端的生命周期，无外部连接需要释放。</summary>
         public void Dispose() { }
     }
 }

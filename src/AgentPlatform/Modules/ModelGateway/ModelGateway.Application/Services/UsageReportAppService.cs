@@ -27,7 +27,10 @@ public sealed class UsageReportAppService : IUsageReportAppService
         _store = store;
     }
 
-    /// <inheritdoc />
+    /// <summary>按工作空间和日期汇总模型、智能体与节点用量。</summary>
+    /// <param name="request">日期范围和可选的模型、智能体筛选条件。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>用量汇总，缺少查看权限时为空。</returns>
     public async Task<UsageReportResult?> QueryAsync(UsageReportRequest request, CancellationToken cancellationToken)
     {
         if (_access.WorkspaceId is not Guid workspace || workspace == Guid.Empty) return null;

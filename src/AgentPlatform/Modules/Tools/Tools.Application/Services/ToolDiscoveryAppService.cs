@@ -27,7 +27,10 @@ public sealed class ToolDiscoveryAppService : IToolDiscoveryAppService
         _access = access;
     }
 
-    /// <inheritdoc />
+    /// <summary>根据执行范围、工具策略和访问权限创建工具会话。</summary>
+    /// <param name="request">当前执行上下文和发现条件。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>限定候选工具范围的执行会话。</returns>
     public async Task<IToolSession> OpenAsync(ToolDiscoveryRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -100,10 +103,13 @@ public sealed class ToolDiscoveryAppService : IToolDiscoveryAppService
             Candidates = context.Selected.Values.Select(x => x.Tool).ToList().AsReadOnly();
         }
 
-        /// <inheritdoc />
+        /// <summary>当前会话可向模型声明的候选工具。</summary>
         public IReadOnlyList<ToolDefinition> Candidates { get; }
 
-        /// <inheritdoc />
+        /// <summary>校验工具别名和执行权限后调用会话中的候选工具。</summary>
+        /// <param name="request">模型请求的工具及调用上下文。</param>
+        /// <param name="cancellationToken">请求取消信号。</param>
+        /// <returns>工具执行返回的文本。</returns>
         public async Task<string> InvokeAsync(ToolInvocationRequest request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

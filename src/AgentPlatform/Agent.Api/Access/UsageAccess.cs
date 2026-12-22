@@ -16,7 +16,7 @@ internal sealed class UsageAccess : IUsageAccess
         _accessor = accessor;
     }
 
-    /// <inheritdoc />
+    /// <summary>获准查看模型用量的工作空间标识，未授权时为空。</summary>
     public Guid? WorkspaceId => _accessor.HttpContext?.User.Identity is ClaimsIdentity { IsAuthenticated: true } identity &&
         identity.HasClaim("permission", "models.usage.read") &&
         Guid.TryParse(identity.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var actor) && actor != Guid.Empty &&

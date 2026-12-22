@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Project Context
 
-- SQL 文件名必须带 UTC 日期时间和顺序号，脚本必须包含中文用途及表字段注释。每次数据库相关变更按 `.cursor/rules/40-postgresql.mdc` 同步更新并检查 `.cursor/sql/结构介绍.md`。
+- SQL 文件名必须带 UTC 日期时间和顺序号，脚本必须包含中文用途及表字段注释。每次数据库相关变更同步更新唯一主方案 `docs/02-PostgreSQL数据结构设计.md` 和变更记录，按 `.cursor/rules/40-postgresql.mdc` 同步更新并检查 `.cursor/sql/结构介绍.md`。
 
 - 项目包含智能体基座、课程资源平台、独立向量服务三部分。
 - 智能体平台和课程平台必须能独立部署、独立运行、独立维护。

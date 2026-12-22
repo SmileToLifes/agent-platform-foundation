@@ -131,7 +131,7 @@ sequenceDiagram
 ```
 
 1. 宿主把 `/api/v1` 和模块端点 `/agents` 组合起来。中间件沿用非空 `X-Request-Id` 或使用宿主跟踪标识。它只用于关联请求，不代表身份或幂等键。
-2. [AgentReadAccess](AgentPlatform/Agent.Api/Access/AgentReadAccess.cs) 要求同一已认证身份提供 `ClaimTypes.NameIdentifier`、`workspace_id` 和 `permission=agents.read.own`。前两项必须能解析成非空 GUID。正式 CAS 尚未接入，直接添加工作空间请求头不会获得权限。
+2. [AgentReadAccess](AgentPlatform/Agent.Api/Access/AgentReadAccess.cs) 要求同一已认证身份提供 `ClaimTypes.NameIdentifier`、`workspace_id` 和 `permission=agents.read.own`。前两项必须能解析成非空 GUID。CAS 适配器待校方联调，直接添加工作空间请求头不会获得权限。
 3. [AgentRepository](AgentPlatform/Modules/Agents/Agents.EntityFrameworkCore/Repositories/AgentRepository.cs) 将三个筛选条件放入数据库查询。应用层只返回 `id`、`code`、`name` 和 `status`。取消信号从 HTTP 传至 EF 查询。
 
 ### 内部向量接口
@@ -150,14 +150,14 @@ sequenceDiagram
 
 管理页 `/admin/models/usage` 默认显示最近 30 个 UTC 日期内有调用的模型、智能体及大模型节点。点击名称交叉筛选，选择“近 30 天”重置。接口 `GET /api/v1/models/usage?from=2026-01-01&through=2026-01-31` 支持可选的 `modelId` 和 `agentId`（GUID）。日期含首尾，最多 366 天。
 
-- 宿主需将认证结果映射到同一个身份的 `ClaimTypes.NameIdentifier` 和 `workspace_id`（均为非空 GUID），并授予 `permission=models.usage.read`。当前生产认证尚未接入，缺少授权时返回 403。测试身份仅用于集成测试。
+- 宿主需将认证结果映射到同一个身份的 `ClaimTypes.NameIdentifier` 和 `workspace_id`（均为非空 GUID），并授予 `permission=models.usage.read`。个人登录默认不授予用量读取权限，缺少授权时返回 403。测试身份仅用于集成测试。
 - 运行时按已发布计划构造 `ModelNodeDto`，确保绑定与实际客户端一致。每轮非流式模型调用独立记录，相同工作空间和调用 ID 的相同记录只计一次。当前通过测试宿主验证，正式执行入口与供应商客户端待接入。
 - 输入、输出和总 Token 分列累加已知值。只有供应商未提供有效总量且两项都已知时才相加。失败或取消仍计次，缺失总量单独计数。节点按智能体、版本和节点 ID 分组。详见[实施方案第 4.8 节](../docs/01-技术选型与实施方案.md#48-大模型配置中心与用量统计)。
 - 部署时单独执行下方用量迁移。默认使用 `ConnectionStrings__AgentPlatform`，报表账号需要 `model_gateway` 的 USAGE 和 `model_call` 的 SELECT，记录服务还需 INSERT。请用实际授权账号单独验证报表读取。
 
 ## 数据库与迁移
 
-新环境可使用 [V1 数据库安装包](../.cursor/sql/v1/README.md) 初始化当前两个模块。
+新环境可使用 [V1 数据库安装包](../.cursor/sql/v1/README.md) 初始化 Agents 和 ModelGateway，另需字典及[身份增量](../.cursor/sql/changes/20261222134600-10-identity.sql)。登录接入见[配置指南](../docs/04-配置说明.md#人员登录)。
 
 ### 如何配置
 
@@ -431,7 +431,7 @@ sequenceDiagram
 
 管理页 `/admin/models/usage` 默认显示最近 30 个 UTC 日期内有调用的模型、智能体及大模型节点。点击名称交叉筛选，选择“近 30 天”重置。接口 `GET /api/v1/models/usage?from=2026-01-01&through=2026-01-31` 支持可选的 `modelId` 和 `agentId`（GUID）。日期含首尾，最多 366 天。
 
-- 宿主需将认证结果映射到同一个身份的 `ClaimTypes.NameIdentifier` 和 `workspace_id`（均为非空 GUID），并授予 `permission=models.usage.read`。当前生产认证尚未接入，缺少授权时返回 403。测试身份仅用于集成测试。
+- 宿主需将认证结果映射到同一个身份的 `ClaimTypes.NameIdentifier` 和 `workspace_id`（均为非空 GUID），并授予 `permission=models.usage.read`。个人登录默认不授予用量读取权限，缺少授权时返回 403。测试身份仅用于集成测试。
 - 运行时按已发布计划构造 `ModelNodeDto`，确保绑定与实际客户端一致。每轮非流式模型调用独立记录，相同工作空间和调用 ID 的相同记录只计一次。当前通过测试宿主验证，正式执行入口与供应商客户端待接入。
 - 输入、输出和总 Token 分列累加已知值。只有供应商未提供有效总量且两项都已知时才相加。失败或取消仍计次，缺失总量单独计数。节点按智能体、版本和节点 ID 分组。详见[实施方案第 4.8 节](../docs/01-技术选型与实施方案.md#48-大模型配置中心与用量统计)。
 - 部署时单独执行下方用量迁移。默认使用 `ConnectionStrings__AgentPlatform`，报表账号需要 `model_gateway` 的 USAGE 和 `model_call` 的 SELECT，记录服务还需 INSERT。请用实际授权账号单独验证报表读取。
@@ -568,7 +568,7 @@ dotnet ef database update --project src/Migrations/PostgreSql/Dictionaries.Migra
 
 ### 管理接口
 
-宿主需在同一已认证身份提供 NameIdentifier、workspace_id 和 permission。主体与工作空间均为非空 GUID。dictionaries.read 允许读取，dictionaries.manage 允许读写。当前样板未接入正式登录服务，匿名访问返回 403。工作空间不能由请求体指定。
+宿主需在同一已认证身份提供 NameIdentifier、workspace_id 和 permission。主体与工作空间均为非空 GUID。dictionaries.read 允许读取，dictionaries.manage 允许读写。个人登录默认不授予字典权限，匿名访问返回 403。工作空间不能由请求体指定。
 
 | 方法和路径（前缀 /api/v1/dictionaries） | 行为 |
 |---|---|

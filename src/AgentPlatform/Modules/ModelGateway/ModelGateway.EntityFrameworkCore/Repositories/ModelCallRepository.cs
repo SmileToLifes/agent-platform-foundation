@@ -20,7 +20,10 @@ public sealed class ModelCallRepository : IModelCallRepository
         _db = db;
     }
 
-    /// <inheritdoc />
+    /// <summary>追加模型调用记录，重复上报时核对已保存的调用内容。</summary>
+    /// <param name="call">待持久化的单轮调用事实。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>写入或确认已有记录的任务。</returns>
     public async Task AppendAsync(ModelCall call, CancellationToken cancellationToken)
     {
         var entry = _db.Add(call);
@@ -42,7 +45,10 @@ public sealed class ModelCallRepository : IModelCallRepository
         }
     }
 
-    /// <inheritdoc />
+    /// <summary>按空间和时间筛选调用，在数据库中分组统计用量。</summary>
+    /// <param name="request">时间区间、工作空间和可选的模型及智能体标识。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>按模型、智能体版本和节点归集的统计结果。</returns>
     public Task<List<UsageBucket>> ReadAsync(UsageReadCriteria request, CancellationToken cancellationToken)
     {
         var query = _db.Set<ModelCall>().AsNoTracking().Where(x =>

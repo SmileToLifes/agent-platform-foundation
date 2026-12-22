@@ -15,7 +15,8 @@ namespace Agents.EntityFrameworkCore.Migrations
     [Migration("20261216142245_InitialAgents")]
     partial class InitialAgents
     {
-        /// <inheritdoc />
+        /// <summary>构建智能体初始迁移完成后的目标模型。</summary>
+        /// <param name="modelBuilder">用于描述智能体主表和索引的模型构建器。</param>
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618

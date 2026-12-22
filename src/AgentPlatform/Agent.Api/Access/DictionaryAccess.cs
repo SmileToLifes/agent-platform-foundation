@@ -14,7 +14,7 @@ internal sealed class DictionaryAccess : IDictionaryAccess
     /// <param name="accessor">当前请求。</param>
     public DictionaryAccess(IHttpContextAccessor accessor) => _accessor = accessor;
 
-    /// <inheritdoc />
+    /// <summary>当前身份的字典访问范围，缺少有效工作空间或读取权限时为空。</summary>
     public DictionaryScope? Current
     {
         get

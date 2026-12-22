@@ -15,7 +15,8 @@ namespace Dictionaries.Migrations.PostgreSql.Migrations
     [Migration("20261219153606_InitialDictionaries")]
     partial class InitialDictionaries
     {
-        /// <inheritdoc />
+        /// <summary>构建动态字典初始迁移完成后的目标模型。</summary>
+        /// <param name="modelBuilder">用于描述字典及发件箱结构的模型构建器。</param>
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618

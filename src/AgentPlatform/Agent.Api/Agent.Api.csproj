@@ -25,5 +25,10 @@
     <ProjectReference Include="..\Modules\Dictionaries\Dictionaries.EntityFrameworkCore\Dictionaries.EntityFrameworkCore.csproj" />
     <ProjectReference Include="..\Modules\Dictionaries\Dictionaries.HttpApi\Dictionaries.HttpApi.csproj" />
     <ProjectReference Include="..\..\Migrations\PostgreSql\Dictionaries.Migrations.PostgreSql\Dictionaries.Migrations.PostgreSql.csproj" />
+    <ProjectReference Include="..\Modules\Identity\Identity.Application\Identity.Application.csproj" />
+    <ProjectReference Include="..\Modules\Identity\Identity.EntityFrameworkCore\Identity.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\Modules\Identity\Identity.HttpApi\Identity.HttpApi.csproj" />
+    <ProjectReference Include="..\Modules\Identity\Identity.Authentication\Identity.Authentication.csproj" />
+    <ProjectReference Include="..\..\Migrations\PostgreSql\Identity.Migrations.PostgreSql\Identity.Migrations.PostgreSql.csproj" />
   </ItemGroup>
 </Project>

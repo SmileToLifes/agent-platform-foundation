@@ -10,10 +10,14 @@ public sealed class DictionaryDomainService : IDictionaryDomainService
     /// <summary>稳定编码以小写字母开头，最多六十四个字符。</summary>
     private static readonly Regex CodePattern = new(@"\A[a-z][a-z0-9_]{0,63}\z", RegexOptions.CultureInvariant);
 
-    /// <inheritdoc />
+    /// <summary>检查编码是否以小写字母开头并满足字符和长度限制。</summary>
+    /// <param name="criteria">待检查的稳定编码。</param>
+    /// <returns>符合编码规则时返回真。</returns>
     public bool HasValidCode(DictionaryCodeCriteria criteria) => CodePattern.IsMatch(criteria.Code ?? "");
 
-    /// <inheritdoc />
+    /// <summary>校验字典或选项的编码、名称、说明及排序值。</summary>
+    /// <param name="criteria">待保存的字典条目。</param>
+    /// <returns>所有字段均符合规则时返回真。</returns>
     public bool IsValid(DictionaryEntryCriteria criteria) =>
         HasValidCode(new DictionaryCodeCriteria { Code = criteria.DictionaryCode }) &&
         !string.IsNullOrWhiteSpace(criteria.Name) && criteria.Name.Length <= 128 &&

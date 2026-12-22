@@ -33,7 +33,10 @@ public sealed class DictionaryAppService : IDictionaryAppService
         _repository = repository;
     }
 
-    /// <inheritdoc />
+    /// <summary>列出当前工作空间的字典定义或指定字典的选项。</summary>
+    /// <param name="request">字典编码与停用项筛选条件。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>字典查询结果或权限错误。</returns>
     public async Task<DictionaryResult> ListAsync(DictionaryQueryRequest request, CancellationToken cancellationToken)
     {
         if (_access.Current is not { } scope) return Forbidden;
@@ -58,7 +61,10 @@ public sealed class DictionaryAppService : IDictionaryAppService
         };
     }
 
-    /// <inheritdoc />
+    /// <summary>按稳定编码解析字典项，保留已停用选项的历史含义。</summary>
+    /// <param name="request">字典编码及待解析的选项编码。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>解析结果及各项可用状态，或校验错误。</returns>
     public async Task<DictionaryResult> ResolveAsync(DictionaryCodesRequest request, CancellationToken cancellationToken)
     {
         if (_access.Current is null) return Forbidden;
@@ -75,14 +81,20 @@ public sealed class DictionaryAppService : IDictionaryAppService
         return new DictionaryResult { Error = items.Length == codes.Count ? null : "unknown_code", Items = items };
     }
 
-    /// <inheritdoc />
+    /// <summary>检查新选择的字典项及其所属字典是否均已启用。</summary>
+    /// <param name="request">待选择的字典及选项编码。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>全部可用时返回解析结果，否则返回错误。</returns>
     public async Task<DictionaryResult> ValidateAsync(DictionaryCodesRequest request, CancellationToken cancellationToken)
     {
         var result = await ResolveAsync(request, cancellationToken);
         return result.Items.Any(x => !x.IsAvailable) ? Invalid : result;
     }
 
-    /// <inheritdoc />
+    /// <summary>检查管理权限并保存字典定义或选项。</summary>
+    /// <param name="request">待保存的编码、内容和并发版本。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>保存结果或权限、校验及并发冲突错误。</returns>
     public async Task<DictionaryResult> SaveAsync(SaveDictionaryRequest request, CancellationToken cancellationToken)
     {
         if (_access.Current is not { CanManage: true } scope) return Forbidden;

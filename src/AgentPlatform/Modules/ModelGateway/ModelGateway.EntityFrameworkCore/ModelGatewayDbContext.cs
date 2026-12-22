@@ -19,7 +19,8 @@ public sealed class ModelGatewayDbContext : DbContext
         _provider = provider;
     }
 
-    /// <inheritdoc />
+    /// <summary>映射模型调用记录及工作空间、模型和智能体的时间索引。</summary>
+    /// <param name="modelBuilder">模型网关模型构建器。</param>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var b = modelBuilder.Entity<ModelCall>();

@@ -5,10 +5,11 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Dictionaries.Migrations.PostgreSql.Migrations
 {
-    /// <inheritdoc />
+    /// <summary>初始化动态字典定义、选项和事务发件箱。</summary>
     public partial class InitialDictionaries : Migration
     {
-        /// <inheritdoc />
+        /// <summary>创建字典表、关联约束、查询索引和事件发件箱。</summary>
+        /// <param name="migrationBuilder">收集字典初始化操作的迁移构建器。</param>
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.EnsureSchema(
@@ -114,7 +115,8 @@ namespace Dictionaries.Migrations.PostgreSql.Migrations
                 columns: new[] { "workspace_id", "published_at", "created_at" });
         }
 
-        /// <inheritdoc />
+        /// <summary>删除字典选项、定义和事件发件箱，回退前须备份数据。</summary>
+        /// <param name="migrationBuilder">收集字典回退操作的迁移构建器。</param>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(

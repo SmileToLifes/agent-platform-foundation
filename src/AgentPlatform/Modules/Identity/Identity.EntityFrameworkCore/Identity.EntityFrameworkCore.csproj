@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Identity.Domain/Identity.Domain.csproj" />
+    <ProjectReference Include="../../../../Database/Database.EntityFrameworkCore/Database.EntityFrameworkCore.csproj" />
+  </ItemGroup>
+</Project>

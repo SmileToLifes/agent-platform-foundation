@@ -28,7 +28,10 @@ public sealed class ChatModelGateway : IModelGateway
     private static readonly JsonElement EmptySchema = JsonSerializer.SerializeToElement(
         new { type = "object", properties = new { }, additionalProperties = false });
 
-    /// <inheritdoc />
+    /// <summary>将对话历史和候选工具发送给模型，解析本轮决策并记录用量。</summary>
+    /// <param name="request">本轮调用归属、对话历史和工具声明。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>模型回复或请求调用的工具。</returns>
     public async Task<ModelDecisionResult> DecideAsync(ModelDecisionRequest request, CancellationToken cancellationToken)
     {
         var messages = new List<ChatMessage>

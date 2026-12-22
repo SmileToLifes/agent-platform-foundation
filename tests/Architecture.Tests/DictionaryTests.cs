@@ -16,7 +16,7 @@ public sealed partial class AgentsTests
     /// <summary>仅供集成测试替换宿主权限来源。</summary>
     private sealed class DictionaryIdentity : IDictionaryAccess
     {
-        /// <inheritdoc />
+        /// <summary>当前测试模拟的字典访问范围。</summary>
         public DictionaryScope? Current { get; set; }
     }
 

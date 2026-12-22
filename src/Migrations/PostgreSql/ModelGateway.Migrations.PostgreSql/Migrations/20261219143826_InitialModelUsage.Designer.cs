@@ -15,7 +15,8 @@ namespace ModelGateway.Migrations.PostgreSql.Migrations
     [Migration("20261219143826_InitialModelUsage")]
     partial class InitialModelUsage
     {
-        /// <inheritdoc />
+        /// <summary>构建模型用量初始迁移完成后的目标模型。</summary>
+        /// <param name="modelBuilder">用于描述模型调用明细结构的模型构建器。</param>
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618

@@ -17,20 +17,29 @@ internal sealed class DictionaryRepository : IDictionaryRepository
     /// <param name="db">模块上下文。</param>
     public DictionaryRepository(DictionariesDbContext db) => _db = db;
 
-    /// <inheritdoc />
+    /// <summary>按工作空间和字典编码查询定义。</summary>
+    /// <param name="request">工作空间及定义筛选条件。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>匹配的字典定义。</returns>
     public Task<List<DictionaryDefinition>> DefinitionsAsync(DictionaryCriteria request, CancellationToken cancellationToken) =>
         _db.Set<DictionaryDefinition>().AsNoTracking()
             .Where(x => x.WorkspaceId == request.WorkspaceId && (request.Code == null || x.Code == request.Code))
             .OrderBy(x => x.Code).ToListAsync(cancellationToken);
 
-    /// <inheritdoc />
+    /// <summary>在指定工作空间内查询字典选项。</summary>
+    /// <param name="request">字典归属及选项筛选条件。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>匹配的字典选项。</returns>
     public Task<List<DictionaryItem>> ItemsAsync(DictionaryCriteria request, CancellationToken cancellationToken) =>
         _db.Set<DictionaryItem>().AsNoTracking()
             .Where(x => x.WorkspaceId == request.WorkspaceId && x.DictionaryId == request.DictionaryId &&
                 (request.Code == null || x.Code == request.Code))
             .OrderBy(x => x.SortOrder).ThenBy(x => x.Code).ToListAsync(cancellationToken);
 
-    /// <inheritdoc />
+    /// <summary>在同一事务中保存字典变更和审计事件。</summary>
+    /// <param name="request">目标条目、并发版本和审计信息。</param>
+    /// <param name="cancellationToken">请求取消信号。</param>
+    /// <returns>写入成功时返回真，发生并发冲突时返回假。</returns>
     public async Task<bool> SaveAsync(DictionaryChange request, CancellationToken cancellationToken)
     {
         object entity = request.Definition ?? (object?)request.Item ?? throw new ArgumentException(nameof(request));

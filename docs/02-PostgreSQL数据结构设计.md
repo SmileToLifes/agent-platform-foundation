@@ -1,6 +1,25 @@
-# PostgreSQL 数据结构设计
+# 数据库设计方案
 
-> 本文给出第一版逻辑数据模型、关键字段、约束和索引原则。它是详细 DDL 的输入，不是未经评审即可直接上生产的初始化脚本。
+本文是仓库唯一的数据库设计主文档。现有结构以 EF 迁移和快照为准，目标设计在完成迁移与验证后再标为已实现。逐字段类型、长度和注释见[结构介绍](../.cursor/sql/结构介绍.md)，执行步骤见[迁移指南](../src/README.md#数据库与迁移)。
+
+## 当前进度
+
+| 状态 | 模块 | 表与边界 |
+|---|---|---|
+| 已有迁移 · V1 | Agents | `agent.agent_info` 保存智能体基本信息 |
+| 已有迁移 · V1 | ModelGateway | `model_gateway.model_call` 记录模型、智能体、版本与节点的调用用量 |
+| 已有增量迁移 | Dictionaries | `dictionaries.dictionary_definition`、`dictionary_item`、`outbox` 保存字典定义、选项与待发布事件 |
+| 已有增量迁移 | Identity | `iam.user_account`、`iam.user_identity`、`iam.workspace`、`iam.outbox` 支持人员登录与个人空间。组织、团队与授权仍待评审 |
+| 后续设计 | 模型与智能体 | [§3.2](#32-模型与智能体) 补齐供应商、模型修订、草稿、发布版本及资源依赖 |
+
+### 变更记录
+
+| 日期 | 本次更新 | 迁移与兼容性 |
+|---|---|---|
+| 2026-12-22 | 新增 Identity 首期，四个模块合计 9 张业务表、71 个字段 | [20261222134040_InitialIdentity 及授权](../.cursor/sql/changes/20261222134600-10-identity.sql)。不导入旧身份，不覆盖已有空间 ID |
+| 2026-12-22 | 核对三个模块的 5 张表，补充个人、团队、组织空间及共享授权方案 | 仅设计评审，无新增 DDL。保留已有工作空间 ID 与调用归属 |
+
+每次数据库变化都在本文更新相应章节和进度，并在记录顶部追加日期、涉及模块、变化及迁移影响。规划和已落地结构分开说明，同一主题在原章节修订。
 
 ## 1. 数据库部署方式
 
@@ -15,7 +34,7 @@
 
 Agents 使用 [PostgreSQL 迁移包](../src/Migrations/PostgreSql/Agents.Migrations.PostgreSql/Migrations)，沿用 `agent."__EFMigrationsHistory"` 和 `20261216142245_InitialAgents`。仅移动程序集无需重建表。已执行旧 SQL 但没有 EF 历史记录的库，须先比对实际结构并准备增量基线。其他数据库使用各自的迁移历史，禁止复制 PostgreSQL 历史行来跳过建表。
 
-当前已落地的两个模块可通过 [V1 初始化脚本](../.cursor/sql/v1/README.md) 部署。
+[V1 初始化脚本](../.cursor/sql/v1/README.md) 仅覆盖 Agents 和 ModelGateway。新环境还需按[开发指南](../src/README.md)应用字典模块迁移 `20261219153606_InitialDictionaries` 及[运行授权脚本](../.cursor/sql/changes/20261219154447-10-dictionary-grants.sql)。
 
 按[实施方案](01-技术选型与实施方案.md)分阶段建库。P0 只需 `agent_platform`，接入向量服务时增加 `vector_service`，课程平台恢复建设后再启用 `course_platform`。三库可共用 PostgreSQL 18 集群，各自使用独立账号。下表为目标布局。
 
@@ -31,6 +50,7 @@ Agents 使用 [PostgreSQL 迁移包](../src/Migrations/PostgreSql/Agents.Migrati
 PostgreSQL cluster
 ├── agent_platform
 │   ├── iam
+│   ├── dictionaries
 │   ├── agent
 │   ├── model_gateway
 │   ├── publishing
@@ -130,13 +150,56 @@ deleted_at   timestamptz null
 
 | 表 | 核心字段 | 关键约束/索引 |
 |---|---|---|
-| `iam.user_account` | `external_id, username, display_name, email, status, last_login_at` | `external_id` 唯一；停用用户不可登录 |
-| `iam.organization` | `external_id, parent_id, name, path, status` | `external_id` 唯一；`path` 查询组织树 |
-| `iam.workspace` | `code, name, owner_id, status` | `code` 唯一 |
-| `iam.workspace_member` | `workspace_id, user_id, role_code, status` | `(workspace_id,user_id,role_code)` 唯一 |
-| `iam.role` | `code, name, scope_type` | `code` 唯一 |
-| `iam.role_permission` | `role_id, permission_code` | 组合主键 |
-| `iam.resource_grant` | `workspace_id, subject_type, subject_id, resource_type, resource_id, action` | 授权六元组唯一；按 subject/resource 双向索引 |
+**已实现的首期子集**　`iam.user_account` 保存平台 ID 和启用状态，`iam.user_identity` 按身份源与外部 ID 唯一，并限制每个用户每个源最多一个身份。仅本地账号保存密码摘要。首次登录原子创建账号、绑定、唯一个人空间和审计事件。绑定需在近期登录会话中验证目标身份，禁止合并已有账号。停用用户后，下一请求复核会话并拒绝访问。审计发件箱当前只记录成功登录、创建和绑定，不含凭据，投递及保留策略待配置。
+
+先部署 V1，再执行上述身份增量及独立字典增量。已有业务数据须先核对账号和空间映射，自动创建的个人空间不接管历史资源。若已存在历史 iam 表，先比对结构并另编迁移。当前 `workspace.owner_id` 唯一，支持团队前需先回填空间类型，再将唯一范围收窄到个人空间。
+
+**以下为目标设计**　表中完整字段和其余成员、角色、组织、授权关系尚待实施。首期按单学校部署设计，工作空间是资源隔离单位。若需要单实例服务多个独立学校，实施前须确定租户边界，并复核身份源、个人空间、角色、字典和资源授权的唯一范围。
+
+#### 空间归属与人员变动
+
+| 工作空间 | 创建与归属 | 成员与退出 |
+|---|---|---|
+| 个人 | 首次登录按用户幂等创建，保留一个个人空间 | 仅本人可加入。停用时冻结访问，保留数据等待按校方政策处置 |
+| 团队 | 创建人任首任负责人，资源归团队空间 | 通过邀请加入。负责人退出前须移交，异常离职由授权管理员指定接任人并留痕 |
+| 组织 | 绑定一个学校、学院或部门，一个组织可有多个空间 | 按明确的同步范围或授权加入。调岗撤销原同步资格，保留团队和组织资产 |
+
+组织表达行政归属，成员关系表达空间访问资格。加入学院不自动授予全部下属空间权限。空间类型决定创建和退出行为，由领域规则校验。可配置展示分类沿用 §2.3 的两表字典。
+
+#### 表与关系
+
+校内人员优先通过 CAS 登录，亦可启用 OIDC、AD 目录或独立本地登录，按身份源和稳定外部 ID 映射内部用户。更换登录名不更改业务归属，禁止仅凭同名或邮箱自动合并身份。外部应用走独立客户端认证。下表省略通用审计列，模块内的成员、角色和授权关系需校验归属。
+
+| 表 | 核心字段 | 约束与用途 |
+|---|---|---|
+| `iam.user_account` | `id, username, display_name, email, status, last_login_at` | 平台用户主键稳定，停用后拒绝访问 |
+| `iam.user_identity` | `user_id, provider_code, external_id, external_username, status` | 身份源实例与外部 ID 组合唯一，一个用户可绑定多个身份 |
+| `iam.organization` | `external_id, parent_id, name, path, status` | 外部组织 ID 唯一，组织树禁止循环 |
+| `iam.organization_member` | `organization_id, user_id, status` | 组织与用户组合唯一，支持兼岗 |
+| `iam.workspace` | `code, name, workspace_type, owner_id, organization_id, status` | 编码唯一，负责人必须是有效成员。个人空间按所有者唯一，组织空间必须绑定组织 |
+| `iam.workspace_member` | `id, workspace_id, user_id, status` | 空间与用户组合唯一，角色另表维护 |
+| `iam.workspace_invitation` | `workspace_id, invitee_id, invited_by, token_hash, expires_at, status` | 只保存令牌摘要，限定受邀人、单次使用及有效期 |
+| `iam.role` | `id, code, name, scope_type` | 作用域与编码组合唯一，区分平台和空间角色模板 |
+| `iam.permission` | `code, name, scope_type` | 权限码唯一，须与应用实际支持的操作匹配 |
+| `iam.role_permission` | `role_id, permission_code` | 组合主键，检查作用域兼容 |
+| `iam.user_role` | `user_id, role_id` | 组合主键，仅关联平台角色 |
+| `iam.workspace_member_role` | `workspace_id, member_id, role_id` | 组合唯一，成员必须属于本空间，仅关联空间角色 |
+| `iam.resource_grant` | `workspace_id, resource_type, resource_id, resource_version_id, subject_type, subject_id, action, expires_at, revoked_at, granted_by` | 空间指资源归属方，按资源与授权对象双向索引。同一资源、版本范围、对象和动作只保留一条未撤销授权，空版本需显式纳入唯一性判断 |
+
+#### 权限与共享
+
+1. 服务端从可信会话取得用户，切换空间时校验账号、空间和成员是否有效。请求头传入的空间 ID 仅作选择。后台任务也要携带已验证的空间及调用主体。
+2. 平台管理员负责账号、空间、额度及汇总治理。默认无权查看私人对话、文档或提示词。紧急访问须单独批准，限定资源和时间，并审计操作。凭据只允许通过受控引用使用。
+3. 资源默认私有。空间角色授予操作范围，资源所有权、空间可见性或显式授权决定具体可访问对象。跨空间只开放已授权的具体操作，禁止借此枚举来源空间。由资源所属模块通过应用契约校验，禁止跨模块联表。
+4. 共享可授予用户、空间或组织。使用只允许调用，引用绑定已发布版本，复制生成独立资源。复制前单独检查依赖，不复制凭据与原授权。撤销后新的调用和引用应被拒绝，已有独立副本按目标空间管理。
+
+**跨空间示例**　教务处向学院空间授权使用选课助手。学院成员可调用助手，不能读取教务处的提示词或知识库原文。现有 `model_call.workspace_id` 继续记录资源归属，后续按需增加调用人、调用空间与计费空间。费用承担规则确认前不自动扣减跨空间额度。
+
+#### 实施前确认与验收
+
+- 确认学校身份源稳定标识、组织同步范围、团队创建审批、个人空间冻结保留期、跨空间扣费以及是否需要多学校共用实例。
+- 上线前盘点现有智能体、字典和模型调用中的空间 ID，逐一映射到 IAM。孤立或冲突记录单独核对，禁止统一归入默认空间。
+- 验证并发首次登录只创建一个个人空间、同一用户在不同空间权限独立、邀请不可重放、成员退出后失权、撤销共享后新调用失败，以及管理员无额外授权时无法读取私人内容。
 
 ### 3.2 模型与智能体
 

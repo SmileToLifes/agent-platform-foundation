@@ -20,6 +20,10 @@ DICTIONARY_FIELDS = {
 }
 
 MEANINGS = {
+    "iam.user_account": ("平台账户。", {"id":"用户标识","is_enabled":"允许登录"}),
+    "iam.workspace": ("个人空间。", {"id":"空间标识","owner_id":"个人空间所有者"}),
+    "iam.user_identity": ("已验证的登录身份。", {"id":"绑定标识","user_id":"平台用户","provider_code":"身份源实例","external_id":"稳定外部标识","password_hash":"仅本地账号有密码摘要"}),
+    "iam.outbox": ("身份审计发件箱。", {"id":"事件编号","workspace_id":"空间标识","user_id":"操作账号","action":"操作类型","created_at":"发生时间UTC"}),
     "dictionaries.dictionary_definition": ("业务字典定义，工作空间内编码唯一，停用保留历史。", DICTIONARY_FIELDS),
     "dictionaries.dictionary_item": ("字典项，同工作空间及父级下编码唯一，按排序和编码读取。", {
         **DICTIONARY_FIELDS, "dictionary_id": "与 workspace_id 共同外键引用字典定义，限制删除",

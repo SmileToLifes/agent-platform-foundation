@@ -16,7 +16,8 @@ public sealed class DictionariesDbContext : DbContext
     public DictionariesDbContext(DbContextOptions<DictionariesDbContext> options,
         IDatabaseProvider<DictionariesDbContext> provider) : base(options) => _provider = provider;
 
-    /// <inheritdoc />
+    /// <summary>配置字典定义、选项及事务发件箱的字段、约束和索引。</summary>
+    /// <param name="modelBuilder">字典模块模型构建器。</param>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var definitions = modelBuilder.Entity<DictionaryDefinition>();

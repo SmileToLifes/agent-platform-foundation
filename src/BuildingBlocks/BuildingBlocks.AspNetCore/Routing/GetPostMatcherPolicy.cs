@@ -10,14 +10,19 @@ internal sealed class GetPostMatcherPolicy : MatcherPolicy, IEndpointSelectorPol
     /// <summary>多种写操作共享路径时由客户端指定原方法。</summary>
     private const string Header = "X-HTTP-Method-Override";
 
-    /// <inheritdoc />
+    /// <summary>原始请求方法匹配策略在端点选择阶段的执行顺序。</summary>
     public override int Order => 0;
 
-    /// <inheritdoc />
+    /// <summary>检查候选端点是否包含需要还原的原始请求方法。</summary>
+    /// <param name="endpoints">当前路径匹配的端点。</param>
+    /// <returns>至少一个端点携带原始方法元数据时返回真。</returns>
     public bool AppliesToEndpoints(IReadOnlyList<Endpoint> endpoints) =>
         endpoints.Any(endpoint => endpoint.Metadata.GetMetadata<OriginalHttpMethod>() != null);
 
-    /// <inheritdoc />
+    /// <summary>依据原始方法筛选同路径的写操作，拒绝无效或有歧义的选择。</summary>
+    /// <param name="httpContext">当前请求上下文。</param>
+    /// <param name="candidates">待筛选的候选端点。</param>
+    /// <returns>端点筛选完成任务。</returns>
     public Task ApplyAsync(HttpContext httpContext, CandidateSet candidates)
     {
         if (!HttpMethods.IsPost(httpContext.Request.Method)) return Task.CompletedTask;
